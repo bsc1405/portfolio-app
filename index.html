@@ -12,6 +12,7 @@
 <meta name="format-detection" content="telephone=no">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob:; manifest-src 'self' data:; worker-src 'self'">
 <title>Portfolio</title>
+<script>try{if(localStorage.getItem("pf-lock"))document.documentElement.classList.add("pf-locked")}catch(e){}</script>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
@@ -641,6 +642,46 @@ ol.steps li.done::before { background: var(--green); content: "✓"; }
   #views { padding-bottom: 32px; }
   .fab { bottom: 28px; }
 }
+
+/* ---------- App lock ---------- */
+html.pf-locked #app, html.pf-cover #app { display: none !important; }
+html.pf-cover #toast { display: none !important; }
+#lock {
+  position: fixed; inset: 0; z-index: 1000; display: none;
+  background: var(--bg); color: var(--label);
+  padding: calc(var(--safe-top) + 24px) 24px calc(var(--safe-bot) + 16px);
+  overflow: auto; -webkit-user-select: none; user-select: none;
+}
+#lock.on { display: flex; }
+.lock-wrap { margin: auto; width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: center; min-height: min(100%, 680px); justify-content: space-between; gap: 18px; }
+.lock-top { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: 4vh; }
+.lock-badge { width: 56px; height: 56px; border-radius: 16px; background: var(--navy); color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: var(--shadow-sm); }
+.lock-title { margin: 14px 0 6px; font-size: 26px; font-weight: 700; letter-spacing: -0.4px; }
+.lock-prompt { margin: 0; color: var(--secondary); font-size: 15px; min-height: 20px; }
+.pin-dots { display: flex; gap: 16px; margin: 22px 0 6px; height: 16px; align-items: center; }
+.pin-dot { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--label); opacity: 0.55; transition: background 0.1s, opacity 0.1s; }
+.pin-dot.on { background: var(--label); opacity: 1; }
+.pin-dots.shake { animation: pf-shake 0.38s ease; }
+@keyframes pf-shake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-10px); } 40% { transform: translateX(9px); } 60% { transform: translateX(-6px); } 80% { transform: translateX(4px); } }
+.lock-err { margin: 6px 0 0; min-height: 18px; color: var(--red); font-size: 13px; font-weight: 600; }
+.keypad { display: grid; grid-template-columns: repeat(3, 76px); gap: 16px 26px; justify-content: center; }
+.keypad > span { width: 76px; height: 76px; }
+.key { width: 76px; height: 76px; border-radius: 50%; background: var(--fill); display: flex; flex-direction: column; align-items: center; justify-content: center; transition: background 0.08s, transform 0.08s; }
+.key:active { background: var(--fill-strong); transform: scale(0.96); }
+.key .kd { font-size: 30px; font-weight: 400; line-height: 1; }
+.key .kl { font-size: 9px; font-weight: 700; letter-spacing: 0.14em; color: var(--secondary); margin-top: 3px; }
+.key.fn { background: transparent; color: var(--label); }
+.keypad.off .key:not(.fn) { opacity: 0.35; }
+.lock-links { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; min-height: 36px; }
+.lock-link { color: var(--blue); font-size: 15px; font-weight: 600; padding: 8px 4px; }
+.switch { position: relative; width: 51px; height: 31px; border-radius: 99px; background: var(--fill-strong); flex: none; transition: background 0.18s; }
+.switch span { position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,0.2); transition: transform 0.18s; }
+.switch.on { background: var(--green); }
+.switch.on span { transform: translateX(20px); }
+.sec-on { color: var(--green-deep); }
+.sec-danger { color: var(--coral); }
+.sec-select { max-width: 150px; }
+@media (max-height: 700px) { .key, .keypad > span { width: 68px; height: 68px; } .keypad { grid-template-columns: repeat(3, 68px); gap: 12px 22px; } .lock-top { padding-top: 0; } }
 
 </style>
 </head>
@@ -2369,6 +2410,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     if (state.moreScreen === "fx") return renderFx(model);
     if (state.moreScreen === "types") return renderTypes(model);
     if (state.moreScreen === "guide") return renderGuide(model);
+    if (state.moreScreen === "security") return renderSecurity();
     let html = headerBar("More", "Menu") + '<div id="views" class="view" data-testid="screen-menu">';
     const items = [
       ["debts", "Debts", "Loans sheet · money you owe", money(comp.debtsUsd)],
@@ -2378,6 +2420,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       ["history", "History", "Balance history", ""],
       ["fx", "FX", "Currencies & FX", model.fx.length ? String(model.fx.length) : ""],
       ["types", "Types", "Manage dropdown catalogs", ""],
+      ["security", "Security", "App lock · PIN, Face ID, auto-lock", lockCfg() ? "On" : "Off"],
       ["guide", "Guide", "How this app and the workbook work", ""]
     ];
     html += '<div class="list-card">';
@@ -3509,7 +3552,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
           render();
           break;
         }
-        default: break;
+        default: if (act && act.indexOf("sec-") === 0) securityAct(act); break;
       }
     };
     const ov = $("#overlay");
@@ -3579,6 +3622,428 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
   }
   function openAssetChooser() { openAddMenu(); }
 
+
+  /* ---------- App lock: PIN + Face ID + auto-lock. Everything stays on this device. ---------- */
+  const LOCK_KEY = "pf-lock";
+  const PBKDF2_ITER = 210000;
+  const AUTO_OPTS = [[0, "Immediately"], [60, "1 minute"], [300, "5 minutes"], [900, "15 minutes"], [1800, "30 minutes"], [3600, "1 hour"], [-1, "Never"]];
+  const lock = { locked: false, needRender: false, hiddenAt: 0, lastActive: Date.now(), entry: "", busy: false, prompted: false, flow: null, tick: null, bioAvail: false, installed: false };
+
+  function lockCfg() {
+    try { const c = JSON.parse(localStorage.getItem(LOCK_KEY) || "null"); return c && c.hash && c.salt ? c : null; }
+    catch (e) { return null; }
+  }
+  function saveLockCfg(c) {
+    if (c) localStorage.setItem(LOCK_KEY, JSON.stringify(c));
+    else localStorage.removeItem(LOCK_KEY);
+  }
+  function autoSecs() { const c = lockCfg(); return c && typeof c.auto === "number" ? c.auto : 60; }
+  function autoLabel(v) { const o = AUTO_OPTS.find(function (x) { return x[0] === v; }); return o ? o[1] : "1 minute"; }
+  function b64e(buf) { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s); }
+  function b64d(s) { const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  function randBytes(n) { const u = new Uint8Array(n); crypto.getRandomValues(u); return u; }
+  function cryptoOk() { return !!(window.crypto && crypto.subtle && crypto.getRandomValues); }
+  async function hashPin(pin, salt, iter) {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: salt, iterations: iter }, key, 256);
+    return b64e(bits);
+  }
+  function ctEq(a, b) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
+  async function checkPin(pin) { const c = lockCfg(); if (!c) return false; return ctEq(await hashPin(pin, b64d(c.salt), c.iter || PBKDF2_ITER), c.hash); }
+  async function makePinRecord(pin) {
+    const salt = randBytes(16);
+    return { salt: b64e(salt), iter: PBKDF2_ITER, hash: await hashPin(pin, salt, PBKDF2_ITER), len: pin.length };
+  }
+  function lockoutLeft() { const c = lockCfg(); return c && c.until ? Math.max(0, Math.ceil((c.until - Date.now()) / 1000)) : 0; }
+  function noteFail() {
+    const c = lockCfg(); if (!c) return;
+    c.fails = (c.fails || 0) + 1;
+    if (c.fails >= 5) c.until = Date.now() + Math.min(900, 30 * Math.pow(2, c.fails - 5)) * 1000;
+    saveLockCfg(c);
+  }
+  function noteOk() { const c = lockCfg(); if (c && (c.fails || c.until)) { c.fails = 0; c.until = 0; saveLockCfg(c); } }
+  function fmtWait(s) { return s >= 60 ? Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s" : s + "s"; }
+
+  /* Face ID via WebAuthn platform authenticator. No server: success = a user-verified assertion from this phone. */
+  async function bioAvailable() {
+    try {
+      if (!location.hostname || !window.PublicKeyCredential || !PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) return false;
+      return !!(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());
+    } catch (e) { return false; }
+  }
+  async function bioRegister() {
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: randBytes(32),
+      rp: { name: "Portfolio", id: location.hostname },
+      user: { id: randBytes(16), name: "Portfolio app lock", displayName: "Portfolio" },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged", requireResidentKey: false },
+      timeout: 60000, attestation: "none"
+    } });
+    if (!cred || !cred.rawId) throw new Error("cancelled");
+    return b64e(cred.rawId);
+  }
+  async function bioVerify() {
+    const c = lockCfg(); if (!c || !c.bio) return false;
+    const a = await navigator.credentials.get({ publicKey: {
+      challenge: randBytes(32), rpId: location.hostname,
+      allowCredentials: [{ type: "public-key", id: b64d(c.bio), transports: ["internal"] }],
+      userVerification: "required", timeout: 60000
+    } });
+    if (!a || !a.rawId || b64e(a.rawId) !== c.bio || !a.response || !a.response.authenticatorData) return false;
+    const ad = new Uint8Array(a.response.authenticatorData);
+    return ad.length >= 37 && (ad[32] & 0x05) === 0x05; /* UP + UV flags */
+  }
+
+  /* ---------- lock overlay (also used for PIN setup / change / turn off) ---------- */
+  function lockEl() {
+    let el = document.getElementById("lock");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "lock";
+      document.body.appendChild(el);
+      el.addEventListener("click", onLockClick);
+    }
+    return el;
+  }
+  function setLockedClass(on) { document.documentElement.classList.toggle("pf-locked", !!on); }
+  function flowLen(f) { if (f.step === "verify") { const c = lockCfg(); return (c && c.len) || 4; } return f.len || 4; }
+  function flowText(f) {
+    const c = lockCfg();
+    const title = f.mode === "unlock" ? "Portfolio" : f.mode === "setup" ? "Set up PIN" : f.mode === "change" ? "Change PIN" : "Turn off app lock";
+    let prompt;
+    if (f.step === "verify") prompt = f.mode === "unlock" ? "Enter your PIN" : f.mode === "change" ? "Enter your current PIN" : "Enter your PIN to turn off the lock";
+    else if (f.step === "choose") prompt = "Choose a " + flowLen(f) + "-digit " + (f.mode === "change" ? "new " : "") + "PIN";
+    else prompt = "Enter the " + (f.mode === "change" ? "new " : "") + "PIN again";
+    const wait = f.step === "verify" ? lockoutLeft() : 0;
+    return { title: title, prompt: wait ? "Too many wrong tries. Try again in " + fmtWait(wait) : prompt, wait: wait, c: c };
+  }
+  const LOCK_ICO = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/></svg>';
+  const FACE_ICO = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 9.5v1M15 9.5v1M12 9.5v3.2h-1M9.5 15.5c1.4 1.1 3.6 1.1 5 0"/></svg>';
+  const DEL_ICO = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7 6-7z"/><path d="M12 9.5l5 5M17 9.5l-5 5"/></svg>';
+  const LETTERS = { 2: "ABC", 3: "DEF", 4: "GHI", 5: "JKL", 6: "MNO", 7: "PQRS", 8: "TUV", 9: "WXYZ" };
+
+  function bioUsable(f) {
+    const c = lockCfg();
+    return !!(c && c.bio && lock.bioAvail && f && f.step === "verify");
+  }
+  function paintLock() {
+    const f = lock.flow;
+    const el = lockEl();
+    if (!f) { el.classList.remove("on"); el.innerHTML = ""; return; }
+    const t = flowText(f);
+    const L = flowLen(f);
+    let dots = "";
+    for (let i = 0; i < L; i++) dots += '<span class="pin-dot' + (i < lock.entry.length ? " on" : "") + '"></span>';
+    const showBio = bioUsable(f);
+    const disabled = t.wait > 0 || lock.busy;
+    const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", showBio ? "bio" : "", "0", "del"];
+    let pad = '<div class="keypad' + (disabled ? " off" : "") + '">';
+    keys.forEach(function (k) {
+      if (!k) pad += "<span></span>";
+      else if (k === "bio") pad += '<button type="button" class="key fn" data-lock="bio" aria-label="Use Face ID" data-testid="key-bio">' + FACE_ICO + "</button>";
+      else if (k === "del") pad += '<button type="button" class="key fn" data-lock="del" aria-label="Delete" data-testid="key-del">' + DEL_ICO + "</button>";
+      else pad += '<button type="button" class="key" data-k="' + k + '" data-testid="key-' + k + '"' + (disabled ? " disabled" : "") + '><span class="kd">' + k + '</span><span class="kl">' + (LETTERS[k] || "&nbsp;") + "</span></button>";
+    });
+    pad += "</div>";
+    let links = '<div class="lock-links">';
+    if (f.mode !== "unlock") links += '<button type="button" class="lock-link" data-lock="cancel" data-testid="lock-cancel">Cancel</button>';
+    if (showBio) links += '<button type="button" class="lock-link" data-lock="bio" data-testid="use-faceid">Use Face ID</button>';
+    if (f.step === "choose") links += '<button type="button" class="lock-link" data-lock="len" data-testid="pin-len">Use ' + (L === 4 ? 6 : 4) + "-digit PIN</button>";
+    if (f.mode === "unlock") links += '<button type="button" class="lock-link" data-lock="forgot" data-testid="forgot-pin">Forgot PIN?</button>';
+    links += "</div>";
+    el.innerHTML = '<div class="lock-wrap" role="dialog" aria-modal="true" aria-label="' + escapeHtml(t.title) + '" data-testid="lock-screen" data-mode="' + f.mode + '" data-step="' + f.step + '">' +
+      '<div class="lock-top"><div class="lock-badge">' + LOCK_ICO + "</div>" +
+      '<h1 class="lock-title">' + escapeHtml(t.title) + "</h1>" +
+      '<p class="lock-prompt" data-testid="lock-prompt">' + escapeHtml(t.prompt) + "</p>" +
+      '<div class="pin-dots' + (f.shake ? " shake" : "") + '" data-testid="pin-dots">' + dots + "</div>" +
+      '<p class="lock-err" data-testid="lock-err">' + escapeHtml(t.wait ? "" : (f.err || "")) + "</p></div>" +
+      pad + links + "</div>";
+    el.classList.add("on");
+    f.shake = false;
+    if (t.wait && !lock.tick) {
+      lock.tick = setInterval(function () {
+        if (!lock.flow || !lockoutLeft()) { clearInterval(lock.tick); lock.tick = null; }
+        if (lock.flow) paintLock();
+      }, 1000);
+    }
+  }
+  function openFlow(mode) {
+    const c = lockCfg();
+    lock.flow = { mode: mode, step: mode === "setup" ? "choose" : "verify", len: (c && c.len) || 4, first: "", err: "" };
+    lock.entry = "";
+    paintLock();
+    if (mode === "unlock") maybeAutoBio();
+  }
+  function closeFlow() {
+    lock.flow = null; lock.entry = "";
+    if (lock.tick) { clearInterval(lock.tick); lock.tick = null; }
+    paintLock();
+  }
+  function maybeAutoBio() {
+    const f = lock.flow;
+    if (!f || f.mode !== "unlock" || lock.prompted || !bioUsable(f)) return;
+    if (document.visibilityState && document.visibilityState !== "visible") return;
+    lock.prompted = true;
+    setTimeout(function () { if (lock.flow && lock.flow.mode === "unlock") tryBio(true); }, 350);
+  }
+  async function tryBio(auto) {
+    const f = lock.flow;
+    if (!f || lock.busy || !bioUsable(f)) return;
+    lock.busy = true;
+    let ok = false;
+    try { ok = await bioVerify(); }
+    catch (e) { ok = false; }
+    lock.busy = false;
+    if (lock.flow !== f) return;
+    if (ok) { noteOk(); afterVerified(); return; }
+    f.err = auto ? "" : "Face ID didn't work. Enter your PIN.";
+    paintLock();
+  }
+  function onLockClick(ev) {
+    const b = ev.target.closest("[data-k], [data-lock]");
+    if (!b) return;
+    const k = b.getAttribute("data-k");
+    if (k) { onDigit(k); return; }
+    const a = b.getAttribute("data-lock");
+    if (a === "del") { if (lock.entry) { lock.entry = lock.entry.slice(0, -1); paintLock(); } }
+    else if (a === "bio") tryBio(false);
+    else if (a === "cancel") closeFlow();
+    else if (a === "len" && lock.flow) { lock.flow.len = flowLen(lock.flow) === 4 ? 6 : 4; lock.entry = ""; lock.flow.err = ""; paintLock(); }
+    else if (a === "forgot") forgotPin();
+  }
+  function onDigit(d) {
+    const f = lock.flow;
+    if (!f || lock.busy) return;
+    if (f.step === "verify" && lockoutLeft()) return;
+    const L = flowLen(f);
+    if (lock.entry.length >= L) return;
+    haptic(5);
+    lock.entry += d; f.err = "";
+    paintLock();
+    if (lock.entry.length === L) {
+      const pin = lock.entry;
+      lock.busy = true;
+      setTimeout(function () { submitPin(pin); }, 90);
+    }
+  }
+  async function submitPin(pin) {
+    const f = lock.flow;
+    lock.busy = true;
+    try {
+      if (!f) return;
+      if (f.step === "verify") {
+        let ok = false;
+        try { ok = await checkPin(pin); } catch (e) { ok = false; }
+        lock.entry = "";
+        if (!ok) {
+          noteFail();
+          const c = lockCfg() || {};
+          const fails = c.fails || 0;
+          f.err = fails >= 5 ? "Wrong PIN" : fails >= 3 ? "Wrong PIN · " + (5 - fails) + " " + (5 - fails === 1 ? "try" : "tries") + " left before a short wait" : "Wrong PIN";
+          f.shake = true;
+          haptic(30);
+          return;
+        }
+        noteOk();
+        lock.busy = false;
+        afterVerified();
+        return;
+      }
+      if (f.step === "choose") { f.first = pin; f.step = "confirm"; lock.entry = ""; return; }
+      if (f.step === "confirm") {
+        lock.entry = "";
+        if (pin !== f.first) { f.step = "choose"; f.first = ""; f.err = "PINs didn't match. Try again."; f.shake = true; return; }
+        const rec = await makePinRecord(pin);
+        const old = lockCfg() || {};
+        saveLockCfg(Object.assign({ v: 1, auto: 60, bio: null }, old, rec, { fails: 0, until: 0 }));
+        const mode = f.mode;
+        lock.busy = false;
+        closeFlow();
+        toast(mode === "setup" ? (lock.bioAvail ? "App lock is on. You can turn on Face ID too." : "App lock is on") : "PIN changed");
+        lock.lastActive = Date.now();
+        if (!lock.locked) render();
+      }
+    } finally {
+      lock.busy = false;
+      if (lock.flow === f && f) paintLock();
+    }
+  }
+  function afterVerified() {
+    const f = lock.flow;
+    if (!f) return;
+    if (f.mode === "unlock") { unlockDone(); return; }
+    if (f.mode === "change") { f.step = "choose"; f.first = ""; f.err = ""; lock.entry = ""; paintLock(); return; }
+    if (f.mode === "off") {
+      saveLockCfg(null);
+      closeFlow();
+      toast("App lock is off");
+      render();
+    }
+  }
+  function lockNow() {
+    if (!lockCfg()) return;
+    lock.locked = true;
+    lock.prompted = false;
+    setLockedClass(true);
+    const t = document.getElementById("toast"); if (t) t.classList.remove("on");
+    openFlow("unlock");
+  }
+  function unlockDone() {
+    lock.locked = false;
+    lock.hiddenAt = 0;
+    lock.lastActive = Date.now();
+    closeFlow();
+    setLockedClass(false);
+    document.documentElement.classList.remove("pf-cover");
+    if (lock.needRender) { lock.needRender = false; render(); }
+  }
+  async function forgotPin() {
+    const ok = confirm("Reset the app lock?\n\nThis removes your PIN and Face ID and clears the app's saved data on this iPhone, including any changes you haven't saved to Excel yet.\n\nYour Excel workbook in Files is not touched. Open it again from Files to restore your numbers.");
+    if (!ok) return;
+    await wipeAppData();
+    location.reload();
+  }
+  async function wipeAppData() {
+    try {
+      const db = await openDb();
+      await new Promise(function (resolve) {
+        const tx = db.transaction("kv", "readwrite");
+        tx.objectStore("kv").clear();
+        tx.oncomplete = resolve; tx.onerror = resolve; tx.onabort = resolve;
+      });
+      db.close();
+    } catch (e) {}
+    try { indexedDB.deleteDatabase("portfolio-app"); } catch (e) {}
+    try { localStorage.removeItem(LOCK_KEY); localStorage.removeItem("pf-hint-dismissed"); } catch (e) {}
+    state.ready = false; state.parsed = null; state.pending = []; state.originalAb = null;
+  }
+
+  /* ---------- auto-lock ---------- */
+  function onHide() {
+    if (!lockCfg() || lock.locked) return;
+    if (!lock.hiddenAt) lock.hiddenAt = Date.now();
+    if (autoSecs() === 0) lockNow();
+    else document.documentElement.classList.add("pf-cover"); /* keep balances out of the app switcher */
+  }
+  function onShow() {
+    document.documentElement.classList.remove("pf-cover");
+    const c = lockCfg();
+    if (c && !lock.locked) {
+      const a = autoSecs();
+      if (lock.hiddenAt && a >= 0 && Date.now() - lock.hiddenAt >= a * 1000) lockNow();
+      else if (a > 0 && Date.now() - lock.lastActive >= a * 1000) lockNow();
+    }
+    lock.hiddenAt = 0;
+    if (lock.locked) maybeAutoBio();
+  }
+  function installLock() {
+    if (lock.installed) return;
+    lock.installed = true;
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") onHide(); else onShow(); });
+    window.addEventListener("pagehide", onHide);
+    window.addEventListener("pageshow", function (e) { if (e.persisted) onShow(); });
+    ["pointerdown", "keydown", "touchstart", "wheel", "input"].forEach(function (ev) {
+      document.addEventListener(ev, function () { if (!lock.locked) lock.lastActive = Date.now(); }, { capture: true, passive: true });
+    });
+    document.addEventListener("scroll", function () { if (!lock.locked) lock.lastActive = Date.now(); }, { capture: true, passive: true });
+    document.addEventListener("keydown", function (e) {
+      if (!lock.flow) return;
+      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); onDigit(e.key); }
+      else if (e.key === "Backspace" && lock.entry) { e.preventDefault(); lock.entry = lock.entry.slice(0, -1); paintLock(); }
+      else if (e.key === "Escape" && lock.flow.mode !== "unlock") closeFlow();
+    });
+    document.addEventListener("change", function (e) {
+      const sel = e.target && e.target.closest && e.target.closest('[data-role="sec-auto"]');
+      if (!sel) return;
+      const c = lockCfg(); if (!c) return;
+      c.auto = Number(sel.value);
+      saveLockCfg(c);
+      lock.lastActive = Date.now();
+      toast("Auto-lock: " + autoLabel(c.auto));
+    });
+    setInterval(function () {
+      if (lock.locked || document.visibilityState === "hidden") return;
+      const c = lockCfg(); if (!c) return;
+      const a = autoSecs();
+      if (a > 0 && Date.now() - lock.lastActive >= a * 1000) lockNow();
+    }, 2000);
+  }
+  /* Called from boot(). Returns true when the app must stay locked (render deferred until unlock). */
+  async function initLock() {
+    installLock();
+    lockEl();
+    const c = lockCfg();
+    if (!c) { try { localStorage.removeItem(LOCK_KEY); } catch (e) {} setLockedClass(false); }
+    const p = bioAvailable().then(function (v) {
+      lock.bioAvail = v;
+      if (lock.flow) { paintLock(); maybeAutoBio(); }
+      if (!lock.locked && state.view === "more" && state.moreScreen === "security") render();
+    });
+    if (c) { lock.needRender = true; lockNow(); return { locked: true, bio: p }; }
+    return { locked: false, bio: p };
+  }
+
+  /* ---------- Security screen (More › Security) ---------- */
+  function renderSecurity() {
+    const c = lockCfg();
+    let html = backMore() + '<h1>Security</h1></div><div id="views" class="view" data-testid="screen-security">';
+    html += '<div class="section-label">App lock</div><div class="list-card">';
+    if (!c) {
+      if (cryptoOk()) {
+        html += '<button class="row" data-act="sec-setup" data-testid="sec-setup"><div class="icon-bubble" style="background:var(--navy)">' + LOCK_ICO.replace(/26/g, "18") +
+          '</div><div class="body"><div class="title">Set up PIN</div><div class="meta">Lock the app with a 4 or 6 digit code</div></div>' + svg("chev", 18) + "</button>";
+      } else {
+        html += '<div class="row"><div class="body"><div class="title">App lock unavailable</div><div class="meta">Open the app from its web address to use a PIN.</div></div></div>';
+      }
+      html += "</div>";
+      html += '<p class="help-line">With a PIN set, the app opens to a lock screen and locks itself after the time you choose. Face ID can be added after the PIN.</p>';
+    } else {
+      html += '<div class="row"><div class="body"><div class="title">PIN</div><div class="meta">' + (c.len || 4) + "-digit code · backup for Face ID</div></div>" +
+        '<div class="right sec-on" data-testid="sec-status">On</div></div>';
+      if (lock.bioAvail) {
+        html += '<div class="row"><div class="body"><div class="title">Unlock with Face ID</div><div class="meta">PIN still works if Face ID fails</div></div>' +
+          '<button type="button" class="switch' + (c.bio ? " on" : "") + '" role="switch" aria-checked="' + (c.bio ? "true" : "false") + '" data-act="sec-bio" data-testid="sec-bio"><span></span></button></div>';
+      }
+      html += '<label class="row"><div class="body"><div class="title">Auto-lock</div><div class="meta">Away or idle this long</div></div>' +
+        '<select class="list-sort sec-select" data-role="sec-auto" data-testid="sec-auto">';
+      const cur = autoSecs();
+      AUTO_OPTS.forEach(function (o) { html += '<option value="' + o[0] + '"' + (o[0] === cur ? " selected" : "") + ">" + o[1] + "</option>"; });
+      html += "</select></label>";
+      html += '<button class="row" data-act="sec-change" data-testid="sec-change"><div class="body"><div class="title">Change PIN</div></div>' + svg("chev", 18) + "</button>";
+      html += '<button class="row" data-act="sec-lock" data-testid="sec-lock"><div class="body"><div class="title">Lock now</div></div>' + svg("chev", 18) + "</button>";
+      html += "</div>";
+      html += '<div class="list-card"><button class="row" data-act="sec-off" data-testid="sec-off"><div class="body"><div class="title sec-danger">Turn off app lock</div><div class="meta">Needs your PIN' + (c.bio && lock.bioAvail ? " or Face ID" : "") + "</div></div></button></div>";
+      html += '<p class="help-line">Your PIN is kept only on this iPhone as a one-way scrambled code, never as the digits, and is never sent anywhere. Face ID is checked by iOS; your face data never leaves the phone.</p>';
+      if (!lock.bioAvail) html += '<p class="help-line">Face ID isn\'t available here. On iPhone it works when Portfolio is opened from the Home Screen icon (iOS 16 or later).</p>';
+    }
+    html += "</div>";
+    return html;
+  }
+  async function securityAct(act) {
+    switch (act) {
+      case "sec-setup": if (!lockCfg()) openFlow("setup"); return true;
+      case "sec-change": if (lockCfg()) openFlow("change"); return true;
+      case "sec-off": if (lockCfg()) openFlow("off"); return true;
+      case "sec-lock": lockNow(); return true;
+      case "sec-bio": {
+        const c = lockCfg(); if (!c) return true;
+        if (c.bio) { c.bio = null; saveLockCfg(c); toast("Face ID unlock is off"); render(); return true; }
+        try {
+          const id = await bioRegister();
+          const c2 = lockCfg(); if (!c2) return true;
+          c2.bio = id; saveLockCfg(c2);
+          toast("Face ID unlock is on");
+        } catch (e) {
+          toast(e && e.name === "NotAllowedError" ? "Face ID setup was cancelled" : "Couldn't turn on Face ID");
+        }
+        lock.lastActive = Date.now();
+        render();
+        return true;
+      }
+      default: return false;
+    }
+  }
   async function boot() {
     applyTheme();
     try {
@@ -3591,7 +4056,9 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         state.pending = Array.isArray(pend) ? pend : [];
       }
     } catch (e) { console.warn("restore failed", e); }
-    render();
+    let lk = { locked: false };
+    try { lk = await initLock(); } catch (e) { console.warn("lock init failed", e); }
+    if (!lk.locked) render();
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !window.__PF_NO_SW) {
       navigator.serviceWorker.register("sw.js").catch(function () {});
     }
@@ -3600,7 +4067,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
   window.__pf = {
     state: state, liveModel: liveModel, liveComputed: liveComputed, computeAll: computeAll,
     buildUpdatedXlsx: buildUpdatedXlsx, loadArrayBuffer: loadArrayBuffer, render: render,
-    saveExcel: saveExcel
+    saveExcel: saveExcel,
+    lock: { cfg: lockCfg, lockNow: lockNow, isLocked: function () { return lock.locked; }, bioAvail: function () { return lock.bioAvail; } }
   };
   document.addEventListener("DOMContentLoaded", boot);
 })();
