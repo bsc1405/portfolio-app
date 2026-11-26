@@ -237,6 +237,7 @@ a { color: var(--blue); }
 .banner.red { background: rgba(192,57,43,0.12); color: var(--red); }
 .banner.info { background: var(--fill); color: var(--label); }
 .banner .title { font-weight: 700; display: block; margin-bottom: 2px; }
+.banner-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 
 .section-label {
   font-size: 13px; font-weight: 600; color: var(--secondary);
@@ -1668,6 +1669,76 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     return { results: results, checks: checks, receiptsOk: receiptsOk };
   }
 
+  function addMonthsISO(iso, months) {
+    if (!iso) return null;
+    const p = String(iso).slice(0, 10).split("-").map(Number);
+    if (!p[0] || !p[1]) return null;
+    let y = p[0], m = p[1] + months, d = p[2] || 1;
+    y += Math.floor((m - 1) / 12);
+    m = ((m - 1) % 12 + 12) % 12 + 1;
+    const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    if (d > dim) d = dim;
+    return y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+  }
+  function daysBetweenISO(fromISO, toISO) {
+    const a = Date.UTC(+fromISO.slice(0, 4), +fromISO.slice(5, 7) - 1, +fromISO.slice(8, 10));
+    const b = Date.UTC(+toISO.slice(0, 4), +toISO.slice(5, 7) - 1, +toISO.slice(8, 10));
+    return Math.round((b - a) / 86400000);
+  }
+  function loanPeriodPaid(model, loanId, dueISO, step) {
+    const startM = monthIdx(dueISO);
+    if (startM == null) return false;
+    const endM = startM + step - 1;
+    return (model.receipts || []).some(function (r) {
+      if (!loanId || !ciEq(r.loanId, loanId) || !r.dateISO) return false;
+      if (r._check && r._check !== "OK") return false;
+      const mi = monthIdx(r.dateISO);
+      return mi != null && mi >= startM && mi <= endM;
+    });
+  }
+  /* Scheduled payment due (Monthly / Quarterly / Yearly). Open loans are skipped. */
+  function loanDueItems(model, comp, today) {
+    const out = [];
+    if (!model || !model.loans) return out;
+    today = today || todayISO();
+    const results = (comp && comp.loans) || [];
+    model.loans.forEach(function (loan) {
+      if (!loan.id) return;
+      const kind = loanFreqKind(model, loan);
+      if (kind === "open" || kind === "other") return;
+      if (loanTerms(loan, model.loans, model.asOfISO, model) !== "OK") return;
+      const res = results.find(function (x) { return x.id === loan.id; });
+      if (res && res.ready && !(Number(res.principal) > 0.0000001)) return;
+      const step = kind === "yearly" ? 12 : kind === "quarterly" ? 3 : 1;
+      const n = Number(loan.payments);
+      if (!loan.startISO || !isNum(n) || n < 1) return;
+      let overdue = null, upcoming = null;
+      for (let k = 0; k < n; k++) {
+        const dueISO = addMonthsISO(loan.startISO, k * step);
+        if (!dueISO) continue;
+        if (loanPeriodPaid(model, loan.id, dueISO, step)) continue;
+        const delta = daysBetweenISO(today, dueISO);
+        if (delta < 0) { if (!overdue) overdue = { dueISO: dueISO, days: -delta }; }
+        else if (!upcoming) { upcoming = { dueISO: dueISO, days: delta }; break; }
+      }
+      const info = overdue ? { status: "overdue", dueISO: overdue.dueISO, days: overdue.days }
+        : (upcoming && upcoming.days <= 7 ? { status: "due", dueISO: upcoming.dueISO, days: upcoming.days } : null);
+      if (!info) return;
+      out.push({
+        id: loan.id, row: loan.row, borrower: loan.borrower || "", purpose: loan.purpose || "",
+        currency: curCode(loan.currency),
+        principal: res && res.ready ? res.principal : null,
+        principalUsd: res && res.ready ? res.principalUsd : null,
+        status: info.status, dueISO: info.dueISO, days: info.days
+      });
+    });
+    out.sort(function (a, b) {
+      if (a.status !== b.status) return a.status === "overdue" ? -1 : 1;
+      return a.status === "overdue" ? b.days - a.days : a.days - b.days;
+    });
+    return out;
+  }
+
   function computeAll(model) {
     const asOf = model.asOfISO;
     const lc = computeLoans(model);
@@ -1997,6 +2068,77 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     return m ? computeAll(m) : null;
   }
 
+  const REMIND_KEY = "pf-reminders";
+  const SNAP_LATER_KEY = "pf-snap-later";
+  function remindCfg() {
+    try {
+      const c = JSON.parse(localStorage.getItem(REMIND_KEY) || "null");
+      return { snapshot: !(c && c.snapshot === false), loanDue: !(c && c.loanDue === false) };
+    } catch (e) { return { snapshot: true, loanDue: true }; }
+  }
+  function saveRemindCfg(c) {
+    try { localStorage.setItem(REMIND_KEY, JSON.stringify({ snapshot: !!c.snapshot, loanDue: !!c.loanDue })); } catch (e) {}
+  }
+  function ymOf(iso) { return iso ? String(iso).slice(0, 7) : ""; }
+  function hasMonthSnapshot(model, ym) {
+    return (model.history || []).some(function (r) { return r.dateISO && String(r.dateISO).slice(0, 7) === ym; });
+  }
+  function snapshotLaterDay() {
+    try { return sessionStorage.getItem(SNAP_LATER_KEY) || ""; } catch (e) { return ""; }
+  }
+  function dismissSnapshotLater(day) {
+    try { sessionStorage.setItem(SNAP_LATER_KEY, day); } catch (e) {}
+  }
+  function shouldShowSnapshot(model, today) {
+    if (!remindCfg().snapshot) return false;
+    today = today || todayISO();
+    const ym = ymOf(today);
+    if (!ym) return false;
+    if (hasMonthSnapshot(model, ym)) return false;
+    if (snapshotLaterDay() === today) return false;
+    return true;
+  }
+  function fmtMonthYear(iso) {
+    if (!iso) return "";
+    const p = String(iso).split("-").map(Number);
+    if (!p[0] || !p[1]) return String(iso);
+    const dt = new Date(Date.UTC(p[0], p[1] - 1, 1));
+    return dt.toLocaleDateString("en-US", { timeZone: "UTC", month: "long", year: "numeric" });
+  }
+  function renderSnapshotBanner(model) {
+    if (!shouldShowSnapshot(model)) return "";
+    const today = todayISO();
+    return '<div class="banner info" data-testid="snapshot-banner">' +
+      '<span class="title">Monthly snapshot</span>' +
+      "No History snapshot for " + escapeHtml(fmtMonthYear(today)) + " yet. Take one to keep your net-worth history current." +
+      '<div class="banner-actions">' +
+      '<button type="button" class="pill navy" data-act="take-snapshot" data-testid="snapshot-take">Take snapshot</button>' +
+      '<button type="button" class="pill ghost" data-act="snapshot-later" data-testid="snapshot-later">Later</button>' +
+      "</div></div>";
+  }
+  function loanDueLabel(d) {
+    if (d.status === "overdue") return d.days === 1 ? "Overdue · 1 day" : "Overdue · " + d.days + " days";
+    if (d.days === 0) return "Due today";
+    if (d.days === 1) return "Due tomorrow";
+    return "Due in " + d.days + " days";
+  }
+  function renderLoanDueBanner(model, comp) {
+    if (!remindCfg().loanDue) return "";
+    const dues = loanDueItems(model, comp, todayISO());
+    if (!dues.length) return "";
+    let html = '<div class="section-label">Payments due</div><div class="list-card" data-testid="loan-due-banner">';
+    dues.forEach(function (d) {
+      const who = escapeHtml(d.id) + (d.borrower && d.borrower !== d.id ? " · " + escapeHtml(d.borrower) : "");
+      const left = d.principal != null ? moneyCur(d.principal, d.currency) + " left" : escapeHtml(d.currency || "");
+      html += '<button type="button" class="row" data-act="edit-loan" data-row="' + d.row + '" data-loan-id="' + escapeHtml(d.id) + '" data-testid="loan-due-row">' +
+        '<div class="body"><div class="title' + (d.status === "overdue" ? " sec-danger" : "") + '">' + escapeHtml(loanDueLabel(d)) + "</div>" +
+        '<div class="meta">' + who + " · " + escapeHtml(fmtChartDate(d.dueISO)) + "</div></div>" +
+        '<div class="right">' + left + "</div>" + svg("chev", 18) + "</button>";
+    });
+    return html + "</div>";
+  }
+
+
   function applyTheme() {
     const root = document.documentElement;
     if (state.theme === "auto") root.removeAttribute("data-theme");
@@ -2162,6 +2304,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     if (state.mismatch && state.mismatch.length && !state.pending.length) {
       html += '<div class="banner red">Some Excel totals do not match the app yet. Open the saved file in Excel so formulas recalculate, then reload.</div>';
     }
+    html += renderSnapshotBanner(model);
+    html += renderLoanDueBanner(model, comp);
     const asOf = comp.asOfISO ? fmtChartDate(comp.asOfISO) : "Not set";
     html += '<div class="top-grid"><div class="hero-grid">';
     if (comp.complete) {
@@ -2411,6 +2555,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     if (state.moreScreen === "types") return renderTypes(model);
     if (state.moreScreen === "guide") return renderGuide(model);
     if (state.moreScreen === "security") return renderSecurity();
+    if (state.moreScreen === "reminders") return renderReminders();
     let html = headerBar("More", "Menu") + '<div id="views" class="view" data-testid="screen-menu">';
     const items = [
       ["debts", "Debts", "Loans sheet · money you owe", money(comp.debtsUsd)],
@@ -2421,6 +2566,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       ["fx", "FX", "Currencies & FX", model.fx.length ? String(model.fx.length) : ""],
       ["types", "Types", "Manage dropdown catalogs", ""],
       ["security", "Security", "App lock · PIN, Face ID, auto-lock", lockCfg() ? "On" : "Off"],
+      ["reminders", "Reminders", "Snapshot reminder · loan due banner", ""],
       ["guide", "Guide", "How this app and the workbook work", ""]
     ];
     html += '<div class="list-card">';
@@ -2443,6 +2589,21 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
   function backMore() {
     return '<div class="app-header"><div class="top-row"><button class="pill ghost" data-act="more" data-screen="menu">‹ More</button>' +
       headerActions() + "</div>";
+  }
+
+  function renderReminders() {
+    const c = remindCfg();
+    let html = backMore() + '<h1>Reminders</h1></div><div id="views" class="view" data-testid="screen-reminders">';
+    html += '<div class="list-card">';
+    html += '<div class="row"><div class="body"><div class="title">Monthly snapshot</div><div class="meta">Prompt on Home when this month has no History snapshot</div></div>' +
+      '<button type="button" class="switch' + (c.snapshot ? " on" : "") + '" role="switch" aria-checked="' + (c.snapshot ? "true" : "false") +
+      '" data-act="rem-snapshot" data-testid="rem-snapshot"><span></span></button></div>';
+    html += '<div class="row"><div class="body"><div class="title">Loan due banner</div><div class="meta">Loans with a payment due in the next 7 days or overdue</div></div>' +
+      '<button type="button" class="switch' + (c.loanDue ? " on" : "") + '" role="switch" aria-checked="' + (c.loanDue ? "true" : "false") +
+      '" data-act="rem-loandue" data-testid="rem-loandue"><span></span></button></div>';
+    html += "</div>";
+    html += '<p class="help-line">These stay on this iPhone. They do not change the workbook or send alerts outside the app.</p></div>';
+    return html;
   }
 
   function renderDebts(model, comp) {
@@ -2740,7 +2901,10 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
   }
 
   /* ---------- forms ---------- */
+  let todayOverride = null;
+  function setTodayISO(iso) { todayOverride = iso ? String(iso).slice(0, 10) : null; }
   function todayISO() {
+    if (todayOverride) return todayOverride;
     const d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   }
@@ -3286,6 +3450,14 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     if (!item) {
       spec.fields.forEach(function (f) { if (f.key === "currency") vals.currency = "USD"; if (f.key === "includeRaw") vals.includeRaw = "Yes"; });
       if (kind === "cashflow" && list !== "bills") vals.pays = 12;
+      if (kind === "history") {
+        vals.dateISO = todayISO();
+        const c = liveComputed();
+        if (c && c.complete) {
+          if (isNum(c.assets)) vals.assets = c.assets;
+          if (isNum(c.debtsUsd)) vals.debts = c.debtsUsd;
+        }
+      }
     }
     state.sheet = { kind: "generic", gkind: kind, list: list, row: targetRow, isNew: !item, fields: spec.fields };
     openSheet(formSheet((item ? "Edit " : "Add ") + spec.title.toLowerCase(), spec.fields, vals, { form: "generic", submit: item ? "Save" : "Add", intro: spec.intro || "" }));
@@ -3531,6 +3703,10 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         case "goto-assets": state.view = "assets"; render(); break;
         case "goto-debts": state.view = "more"; state.moreScreen = "debts"; render(); break;
         case "goto-history": state.view = "more"; state.moreScreen = "history"; render(); window.scrollTo(0, 0); break;
+        case "take-snapshot": openGeneric("history", null); break;
+        case "snapshot-later": dismissSnapshotLater(todayISO()); render(); break;
+        case "rem-snapshot": { const c = remindCfg(); c.snapshot = !c.snapshot; saveRemindCfg(c); render(); break; }
+        case "rem-loandue": { const c = remindCfg(); c.loanDue = !c.loanDue; saveRemindCfg(c); render(); break; }
         case "show-more": {
           const key = t.getAttribute("data-key") || "";
           state.listShown = state.listShown || {};
@@ -4068,6 +4244,9 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     state: state, liveModel: liveModel, liveComputed: liveComputed, computeAll: computeAll,
     buildUpdatedXlsx: buildUpdatedXlsx, loadArrayBuffer: loadArrayBuffer, render: render,
     saveExcel: saveExcel,
+    todayISO: todayISO, setTodayISO: setTodayISO,
+    loanDueItems: loanDueItems, shouldShowSnapshot: shouldShowSnapshot, hasMonthSnapshot: hasMonthSnapshot,
+    remindCfg: remindCfg, addMonthsISO: addMonthsISO,
     lock: { cfg: lockCfg, lockNow: lockNow, isLocked: function () { return lock.locked; }, bioAvail: function () { return lock.bioAvail; } }
   };
   document.addEventListener("DOMContentLoaded", boot);
