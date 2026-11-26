@@ -2098,17 +2098,19 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     if (snapshotLaterDay() === today) return false;
     return true;
   }
+  const MONTH_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function fmtMonthYear(iso) {
-    if (!iso) return "";
-    const p = String(iso).split("-").map(Number);
-    if (!p[0] || !p[1]) return String(iso);
-    const dt = new Date(Date.UTC(p[0], p[1] - 1, 1));
-    return dt.toLocaleDateString("en-US", { timeZone: "UTC", month: "long", year: "numeric" });
+    /* Month label comes from the same local YYYY-MM used for the History check. No Date / timezone conversion. */
+    const ym = ymOf(iso);
+    if (!/^\d{4}-\d{2}$/.test(ym)) return "";
+    const m = +ym.slice(5, 7);
+    if (m < 1 || m > 12) return "";
+    return MONTH_LONG[m - 1] + " " + ym.slice(0, 4);
   }
   function renderSnapshotBanner(model) {
-    if (!shouldShowSnapshot(model)) return "";
     const today = todayISO();
-    return '<div class="banner info" data-testid="snapshot-banner">' +
+    if (!shouldShowSnapshot(model, today)) return "";
+    return '<div class="banner info" data-testid="snapshot-banner" data-month="' + escapeHtml(ymOf(today)) + '">' +
       '<span class="title">Monthly snapshot</span>' +
       "No History snapshot for " + escapeHtml(fmtMonthYear(today)) + " yet. Take one to keep your net-worth history current." +
       '<div class="banner-actions">' +
@@ -2901,10 +2903,19 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
   }
 
   /* ---------- forms ---------- */
+  /* Test-only today hook. Honored only on localhost / 127.0.0.1, never on the
+     live app host. Not read from the URL, localStorage, or cookies. */
+  function isTestHost() {
+    const h = (typeof location !== "undefined" && location.hostname) || "";
+    return h === "localhost" || h === "127.0.0.1";
+  }
   let todayOverride = null;
-  function setTodayISO(iso) { todayOverride = iso ? String(iso).slice(0, 10) : null; }
+  function setTodayISO(iso) {
+    if (!isTestHost()) { todayOverride = null; return; }
+    todayOverride = iso ? String(iso).slice(0, 10) : null;
+  }
   function todayISO() {
-    if (todayOverride) return todayOverride;
+    if (isTestHost() && todayOverride && /^\d{4}-\d{2}-\d{2}$/.test(todayOverride)) return todayOverride;
     const d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   }
