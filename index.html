@@ -10,7 +10,7 @@
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta name="format-detection" content="telephone=no">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob:; manifest-src 'self' data:; worker-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://api.frankfurter.dev https://open.er-api.com; manifest-src 'self' data:; worker-src 'self'">
 <title>Portfolio</title>
 <script>try{if(localStorage.getItem("pf-lock"))document.documentElement.classList.add("pf-locked")}catch(e){}</script>
 <link rel="manifest" href="manifest.json">
@@ -734,6 +734,26 @@ html.pf-cover #toast { display: none !important; }
 .sec-danger { color: var(--coral); }
 .sec-select { max-width: 150px; }
 @media (max-height: 700px) { .key, .keypad > span { width: 68px; height: 68px; } .keypad { grid-template-columns: repeat(3, 68px); gap: 12px 22px; } .lock-top { padding-top: 0; } }
+
+/* v14 — segmented tabs, exchange-rate chip, upcoming card */
+.seg {
+  display: flex; gap: 3px; padding: 3px; margin: 0 0 12px;
+  background: var(--fill); border-radius: 12px;
+}
+.seg button {
+  flex: 1 1 0; min-width: 0; min-height: 38px; border: 0; background: transparent; color: var(--label);
+  font: inherit; font-size: 12px; font-weight: 600; line-height: 1.15; padding: 5px 4px; border-radius: 9px; white-space: normal;
+}
+.seg button.on { background: var(--bg-elev); box-shadow: var(--shadow-sm); }
+.fx-chip {
+  display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 12px; padding: 10px 14px;
+  background: var(--bg-elev); border: 0; border-radius: 14px; box-shadow: var(--shadow-sm);
+  color: var(--label); font: inherit; font-size: 14px; font-weight: 600; text-align: left;
+}
+.fx-chip span:first-child { flex: 1; font-variant-numeric: tabular-nums; }
+.fx-chip svg { color: var(--secondary); }
+.split-card .up-value { font-size: 20px; font-weight: 700; letter-spacing: -0.4px; line-height: 1.2; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.split-card .up-meta { margin-top: 6px; font-size: 12px; color: var(--secondary); }
 
 </style>
 </head>
@@ -2353,11 +2373,11 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
   function remindCfg() {
     try {
       const c = JSON.parse(localStorage.getItem(REMIND_KEY) || "null");
-      return { snapshot: !(c && c.snapshot === false), loanDue: !(c && c.loanDue === false), save: !(c && c.save === false) };
-    } catch (e) { return { snapshot: true, loanDue: true, save: true }; }
+      return { snapshot: !(c && c.snapshot === false), loanDue: !(c && c.loanDue === false), save: !(c && c.save === false), backup: !(c && c.backup === false) };
+    } catch (e) { return { snapshot: true, loanDue: true, save: true, backup: true }; }
   }
   function saveRemindCfg(c) {
-    try { localStorage.setItem(REMIND_KEY, JSON.stringify({ snapshot: !!c.snapshot, loanDue: !!c.loanDue, save: !!c.save })); } catch (e) {}
+    try { localStorage.setItem(REMIND_KEY, JSON.stringify({ snapshot: !!c.snapshot, loanDue: !!c.loanDue, save: !!c.save, backup: c.backup !== false })); } catch (e) {}
   }
   function ymOf(iso) { return iso ? String(iso).slice(0, 7) : ""; }
   function hasMonthSnapshot(model, ym) {
@@ -2566,9 +2586,12 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       bind();
       return;
     }
-    const model = liveModel();
+    const wbModel = liveModel();
+    // App display copy: INR uses the app exchange rate when one is set. Excel-faithful paths use liveModel() directly.
+    const model = displayModel(wbModel);
     const comp = computeAll(model);
     state.computed = comp;
+    state.wbModel = wbModel;
     let body = "";
     if (state.view === "home") body = renderHome(model, comp);
     else if (state.view === "loans") body = renderLoans(model, comp);
@@ -2624,6 +2647,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         "</span><button class=\"pill navy\" data-act=\"save\">Save Excel</button></div>";
     }
     html += renderSaveBanner();
+    html += renderBackupBanner();
     if (!comp.complete) {
       html += '<div class="banner amber" data-testid="status-banner"><span class="title">' + escapeHtml(STATUS_INCOMPLETE) +
         "</span>A loan or payment needs attention (Excel status: Setup / receipts incomplete). Net worth shows once that is fixed, just like Excel.</div>";
@@ -2651,6 +2675,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     html += "</div>";
     html += renderNwChart(model);
     html += "</div>";
+    html += renderFxChip(state.wbModel || model);
+    html += renderUpcomingCard(model, comp);
     html += renderInterestYtdCard(model);
     html += renderCountrySplitCard(model, comp);
     html += "<div class=\"stat-row\">";
@@ -2884,7 +2910,10 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     if (state.moreScreen === "insurance") return renderInsurance(model);
     if (state.moreScreen === "business") return renderBusiness(model);
     if (state.moreScreen === "history") return renderHistory(model, comp);
-    if (state.moreScreen === "fx") return renderFx(model);
+    if (state.moreScreen === "fx") return renderFx(state.wbModel || model);
+    if (state.moreScreen === "upcoming") return renderUpcoming(model, comp);
+    if (state.moreScreen === "xrate") return renderXRate(state.wbModel || model);
+    if (state.moreScreen === "backup") return renderBackup();
     if (state.moreScreen === "types") return renderTypes(model);
     if (state.moreScreen === "guide") return renderGuide(model);
     if (state.moreScreen === "security") return renderSecurity();
@@ -2898,10 +2927,13 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       ["business", "Business", "One row per business / entity", model.business.length ? String(model.business.length) : ""],
       ["history", "History", "Balance history", ""],
       ["countries", "USA & India", "Holdings, loans and debts by country", ""],
+      ["upcoming", "Upcoming income", "Loan payments due to you", ""],
       ["fx", "FX", "Currencies & FX", model.fx.length ? String(model.fx.length) : ""],
+      ["xrate", "Exchange rate", "Live ₹ per $ for app totals · never saved to Excel", (function () { const a = appInrRate(); return a ? (a.kind === "manual" ? "Mine" : "Live") : ""; })()],
       ["types", "Types", "Manage dropdown catalogs", ""],
       ["security", "Security", "App lock · PIN, Face ID, auto-lock", lockCfg() ? "On" : "Off"],
-      ["reminders", "Reminders", "Snapshot · loan due · unsaved entries", ""],
+      ["backup", "Backup & restore", "Locked, password-protected copy of app data", lastBackupISO() ? fmtChartDate(lastBackupISO()) : "Never"],
+      ["reminders", "Reminders", "Snapshot · loan due · unsaved entries · backup", ""],
       ["guide", "Guide", "How this app and the workbook work", ""]
     ];
     html += '<div class="list-card">';
@@ -2939,6 +2971,9 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     html += '<div class="row"><div class="body"><div class="title">Unsaved entries</div><div class="meta">Remind on Home when pending changes are older than 3 days</div></div>' +
       '<button type="button" class="switch' + (c.save ? " on" : "") + '" role="switch" aria-checked="' + (c.save ? "true" : "false") +
       '" data-act="rem-save" data-testid="rem-save"><span></span></button></div>';
+    html += '<div class="row"><div class="body"><div class="title">Monthly backup</div><div class="meta">Remind on Home when the last locked backup is over 30 days old</div></div>' +
+      '<button type="button" class="switch' + (c.backup ? " on" : "") + '" role="switch" aria-checked="' + (c.backup ? "true" : "false") +
+      '" data-act="rem-backup" data-testid="rem-backup"><span></span></button></div>';
     html += "</div>";
     html += '<p class="help-line">These stay on this iPhone. They do not change the workbook or send alerts outside the app.</p></div>';
     return html;
@@ -3906,7 +3941,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 
   function openGeneric(kind, row, list) {
     const model = liveModel();
-    const spec = genericSpec(kind, model, list);
+    let spec = genericSpec(kind, model, list);
     if (!spec || !spec.range || !spec.range.sheet) { toast("This section is not in the workbook."); return; }
     let item = row ? spec.list.find(function (x) { return x.row === row; }) : null;
     let targetRow = row;
@@ -3930,6 +3965,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         if (c && c.complete) {
           if (isNum(c.assets)) vals.assets = c.assets;
           if (isNum(c.debtsUsd)) vals.debts = c.debtsUsd;
+          if (appInrRate() && fxRow(liveModel(), "INR")) spec = Object.assign({}, spec, { intro: (spec.intro ? spec.intro + " " : "") + "Totals use the workbook's FX rates, the same as Excel, not the app's live rate." });
         }
       }
     }
@@ -4110,6 +4146,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         haptic(6);
         state.view = tab;
         if (tab === "more") state.moreScreen = "menu";
+        state.subFrom = null;
         render();
         window.scrollTo(0, 0);
         return;
@@ -4183,6 +4220,29 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         case "rem-snapshot": { const c = remindCfg(); c.snapshot = !c.snapshot; saveRemindCfg(c); render(); break; }
         case "rem-loandue": { const c = remindCfg(); c.loanDue = !c.loanDue; saveRemindCfg(c); render(); break; }
         case "rem-save": { const c = remindCfg(); c.save = !c.save; saveRemindCfg(c); render(); break; }
+        case "rem-backup": { const c = remindCfg(); c.backup = !c.backup; saveRemindCfg(c); render(); break; }
+        case "goto-upcoming": state.view = "more"; state.moreScreen = "upcoming"; state.subFrom = "home"; render(); window.scrollTo(0, 0); break;
+        case "goto-xrate": state.view = "more"; state.moreScreen = "xrate"; state.subFrom = "home"; render(); window.scrollTo(0, 0); break;
+        case "goto-backup": state.view = "more"; state.moreScreen = "backup"; state.subFrom = "home"; render(); window.scrollTo(0, 0); break;
+        case "backup-later": try { sessionStorage.setItem(BK_LATER_KEY, todayISO()); } catch (e) {} render(); break;
+        case "up-tab": state.upcomingTab = t.getAttribute("data-tab-id") || "month"; render(); break;
+        case "fx-refresh": {
+          if (fxBusy) break;
+          const b = t; b.textContent = "Refreshing…"; b.disabled = true;
+          fetchFxRate().then(function (r) { render(); toast(r.ok ? "Rate updated: 1 USD = ₹" + fmtRate(r.rate) : "Could not update the rate — kept the last good rate"); });
+          break;
+        }
+        case "fx-manual-edit": openFxManual(); break;
+        case "fx-use-manual": {
+          const c = fxCfg();
+          if (!c.useManual && c.manual == null) { openFxManual(); break; }
+          c.useManual = !c.useManual; saveFxCfg(c); render();
+          break;
+        }
+        case "bk-make": openBackupMake(); break;
+        case "bk-share": shareBackupFile(); break;
+        case "bk-restore": { const inp = $("#restore-file"); if (inp) inp.click(); break; }
+        case "bk-apply": applyRestore(); break;
         case "show-more": {
           const key = t.getAttribute("data-key") || "";
           state.listShown = state.listShown || {};
@@ -4197,7 +4257,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
           render();
           break;
         }
-        case "more": state.moreScreen = t.getAttribute("data-screen") || "menu"; render(); window.scrollTo(0, 0); break;
+        case "more": state.moreScreen = t.getAttribute("data-screen") || "menu"; state.subFrom = null; render(); window.scrollTo(0, 0); break;
         case "toggle-hide":
           saveHideAmounts(!hideAmounts);
           render();
@@ -4229,10 +4289,15 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         else if (kind === "loan") submitLoan(form);
         else if (kind === "generic") submitGeneric(form);
         else if (kind === "asof") submitAsOf(form);
+        else if (kind === "fx-manual") submitFxManual(form);
+        else if (kind === "bk-make") submitBackupMake(form);
+        else if (kind === "bk-restore") submitBackupRestore(form);
       };
     }
     const inp = $("#file");
     if (inp) inp.onchange = function () { onFile(inp.files && inp.files[0]); inp.value = ""; };
+    const rinp = $("#restore-file");
+    if (rinp) rinp.onchange = function () { onRestoreFile(rinp.files && rinp.files[0]); rinp.value = ""; };
     document.querySelectorAll('[data-role="search"]').forEach(function (search) {
       search.oninput = function () {
         const key = search.getAttribute("data-key") || "receipts";
@@ -4707,9 +4772,513 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       default: return false;
     }
   }
+
+  /* =====================================================================
+     v14 — Upcoming income · Locked backup & restore · Automatic exchange rate
+     All app-only. Nothing here writes to the workbook or changes Save Excel.
+     ===================================================================== */
+
+  /* ---------- Upcoming income (derived from the workbook's own loan terms) ---------- */
+  // Loans!V "Monthly PMT reference": IF(F=0, E/G, -PMT(F/12, G, E)).
+  // Quarterly / Yearly use the same formula with the workbook's per-period rate (APR ÷ 4, APR).
+  function pmtReference(apr, n, opening, periodsPerYear) {
+    const pv = Number(opening), np = Number(n), a = Number(apr);
+    if (!(np >= 1) || !isFinite(pv)) return null;
+    if (a === 0) return pv / np;
+    const r = a / periodsPerYear;
+    return pv * r / (1 - Math.pow(1 + r, -np));
+  }
+  const UPCOMING_TABS = [["month", "This month", 1], ["3m", "3 months", 3], ["6m", "6 months", 6], ["12m", "12 months", 12], ["all", "All remaining", 0]];
+  function upcomingIncome(model, comp, today) {
+    today = today || todayISO();
+    const out = { items: [], openExcluded: [], notReady: [], overdue: 0, monthStart: today ? today.slice(0, 7) + "-01" : null };
+    if (!model || !model.loans || !out.monthStart) return out;
+    const results = (comp && comp.loans) || [];
+    model.loans.forEach(function (loan) {
+      if (!loan.id) return;
+      const kind = loanFreqKind(model, loan);
+      if (kind === "open") { out.openExcluded.push(loan.id); return; }
+      if (kind === "other") { out.notReady.push(loan.id); return; }
+      if (loanTerms(loan, model.loans, model.asOfISO, model) !== "OK") { out.notReady.push(loan.id); return; }
+      const res = results.find(function (x) { return x.id === loan.id; });
+      if (res && res.ready && !(Number(res.principal) > 0.0000001)) return; // paid off
+      const step = kind === "yearly" ? 12 : kind === "quarterly" ? 3 : 1;
+      const n = Number(loan.payments);
+      if (!loan.startISO || !(n >= 1)) return;
+      const amt = pmtReference(loan.apr, n, loan.opening, 12 / step);
+      if (amt == null || !isFinite(amt)) return;
+      for (let k = 0; k < n; k++) {
+        const dueISO = addMonthsISO(loan.startISO, k * step);
+        if (!dueISO) continue;
+        if (loanPeriodPaid(model, loan.id, dueISO, step)) continue;
+        if (dueISO < out.monthStart) { out.overdue++; continue; }
+        out.items.push({ dueISO: dueISO, id: loan.id, row: loan.row, borrower: loan.borrower || "", purpose: loan.purpose || "",
+          currency: curCode(loan.currency), amount: amt, n: k + 1, of: n });
+      }
+    });
+    out.items.sort(function (a, b) { return a.dueISO.localeCompare(b.dueISO) || String(a.id).localeCompare(String(b.id)); });
+    return out;
+  }
+  function upcomingRateUsd(model, cur) {
+    if (cur === "USD") return 1;
+    if ((model.loanMode || "usd") !== "fx") return NaN;
+    return fxLoanRate(model, cur);
+  }
+  function upcomingPeriod(model, up, tab) {
+    const def = UPCOMING_TABS.find(function (t) { return t[0] === tab; }) || UPCOMING_TABS[0];
+    const end = def[2] ? addMonthsISO(up.monthStart, def[2]) : null;
+    const items = up.items.filter(function (it) { return !end || it.dueISO < end; });
+    const byCur = {};
+    items.forEach(function (it) { byCur[it.currency] = (byCur[it.currency] || 0) + it.amount; });
+    let usd = 0, usdOk = true;
+    Object.keys(byCur).forEach(function (c) {
+      const r = upcomingRateUsd(model, c);
+      if (Number.isFinite(r)) usd += byCur[c] * r; else usdOk = false;
+    });
+    return { tab: def[0], label: def[1], items: items, byCur: byCur, usd: usd, usdOk: usdOk, endISO: end };
+  }
+  function upcomingNotes(up) {
+    let s = "";
+    if (up.openExcluded.length) s += '<p class="help-line" style="text-align:left" data-testid="upcoming-open-note">Open (no schedule) loans are not included: ' + escapeHtml(up.openExcluded.join(", ")) + ".</p>";
+    if (up.notReady.length) s += '<p class="help-line" style="text-align:left" data-testid="upcoming-notready-note">Loans whose terms need attention are not included: ' + escapeHtml(up.notReady.join(", ")) + ".</p>";
+    if (up.overdue) s += '<p class="help-line" style="text-align:left" data-testid="upcoming-overdue-note">' + up.overdue + " earlier payment" + (up.overdue > 1 ? "s" : "") + " with no receipt logged " + (up.overdue > 1 ? "are" : "is") + " not counted here (see Payments due).</p>";
+    return s;
+  }
+  function renderUpcomingCard(model, comp) {
+    const up = upcomingIncome(model, comp);
+    if (!up.items.length && !up.openExcluded.length && !up.notReady.length) {
+      if (!(model.loans || []).some(function (l) { return l.id; })) return "";
+    }
+    const p = upcomingPeriod(model, up, "month");
+    let html = '<button type="button" class="split-card" data-act="goto-upcoming" data-testid="upcoming-card">';
+    html += '<div class="kicker">Upcoming income · ' + escapeHtml(fmtMonthYear(todayISO())) + "</div>";
+    html += '<div class="value up-value" data-testid="upcoming-usd">' + escapeHtml(p.items.length ? (p.usdOk ? money(p.usd) + " USD" : "—") : money(0)) + "</div>";
+    const curs = Object.keys(p.byCur).sort();
+    if (curs.length > 1 || (curs.length === 1 && curs[0] !== "USD")) {
+      html += '<div class="split-lines" data-testid="upcoming-currencies">';
+      curs.forEach(function (c) { html += '<div class="split-line"><span>' + escapeHtml(c) + "</span><span>" + escapeHtml(moneyCur(p.byCur[c], c)) + "</span></div>"; });
+      html += "</div>";
+    }
+    html += '<div class="meta up-meta">' + (p.items.length ? p.items.length + " scheduled payment" + (p.items.length > 1 ? "s" : "") + " due this month" : "No scheduled payments due this month") + " · tap for more</div>";
+    html += "</button>";
+    return html;
+  }
+  function backFromSub(screen) {
+    if (state.subFrom === "home") {
+      return '<div class="app-header"><div class="top-row"><button class="pill ghost" data-tab="home">‹ Home</button>' + headerActions() + "</div>";
+    }
+    return backMore();
+  }
+  function renderUpcoming(model, comp) {
+    const up = upcomingIncome(model, comp);
+    const tab = state.upcomingTab || "month";
+    const p = upcomingPeriod(model, up, tab);
+    let html = backFromSub("upcoming") + titleRow("Upcoming income") + '</div><div id="views" class="view" data-testid="screen-upcoming">';
+    html += '<div class="seg" role="tablist" data-testid="upcoming-tabs">';
+    UPCOMING_TABS.forEach(function (t) {
+      html += '<button type="button" role="tab" class="' + (t[0] === p.tab ? "on" : "") + '" aria-selected="' + (t[0] === p.tab) + '" data-act="up-tab" data-tab-id="' + t[0] + '" data-testid="up-tab-' + t[0] + '">' + t[1] + "</button>";
+    });
+    html += "</div>";
+    html += '<div class="hero-lite" data-testid="upcoming-total"><div class="kicker">Total · ' + escapeHtml(p.label) + '</div><div class="value">' +
+      escapeHtml(p.items.length ? (p.usdOk ? money(p.usd) + " USD" : "—") : money(0)) + "</div>";
+    const native = fmtCurList(p.byCur);
+    if (native && Object.keys(p.byCur).some(function (c) { return c !== "USD"; })) html += '<div class="meta">' + escapeHtml(native) + "</div>";
+    if (!p.usdOk) html += '<div class="meta">No FX rate for a currency here, so a USD total is not shown.</div>';
+    html += '<div class="meta">' + p.items.length + " payment" + (p.items.length === 1 ? "" : "s") + "</div></div>";
+    if (!p.items.length) html += emptyState("No payments in this period", "Scheduled loan payments with no receipt logged show here.", "", "");
+    else {
+      html += '<div class="list-card" data-testid="upcoming-list">';
+      p.items.forEach(function (it) {
+        const who = it.borrower || it.id;
+        html += '<button type="button" class="row" data-act="edit-loan" data-row="' + it.row + '" data-testid="upcoming-row">' +
+          '<div class="body"><div class="title">' + escapeHtml(who) + '</div><div class="meta">' + escapeHtml(fmtChartDate(it.dueISO)) +
+          " · " + escapeHtml(it.id) + " · " + it.n + " of " + it.of + "</div></div>" +
+          '<div class="right">' + escapeHtml(moneyCur(it.amount, it.currency)) + "</div>" + svg("chev", 18) + "</button>";
+      });
+      html += "</div>";
+    }
+    html += upcomingNotes(up);
+    html += '<p class="help-line" style="text-align:left">Amounts are the workbook\'s Monthly PMT reference (Loans sheet): Opening principal, Rate (APR) and # Payments, for each payment month from the Start date. A period with a receipt logged counts as paid. Read-only; nothing is saved to Excel.</p>';
+    html += "</div>";
+    return html;
+  }
+
+  /* ---------- Automatic exchange rate (INR per USD), app display only ---------- */
+  const FX_KEY = "pf-fx";
+  const FX_MIN = 60, FX_MAX = 130;
+  const FX_TTL = 6 * 3600 * 1000;      // at most ~4 fetches a day
+  const FX_RETRY = 30 * 60 * 1000;     // after a failed try, wait 30 minutes
+  const FX_SOURCES = [
+    { name: "Frankfurter (European Central Bank)", url: "https://api.frankfurter.dev/v1/latest?base=USD&symbols=INR",
+      pick: function (j) { return j && j.rates ? j.rates.INR : null; }, date: function (j) { return j && j.date ? String(j.date).slice(0, 10) : ""; } },
+    { name: "open.er-api.com (ExchangeRate-API)", url: "https://open.er-api.com/v6/latest/USD",
+      pick: function (j) { return j && j.result === "success" && j.rates ? j.rates.INR : null; },
+      date: function (j) { if (!j || !j.time_last_update_unix) return ""; const d = new Date(j.time_last_update_unix * 1000); return d.toISOString().slice(0, 10); } }
+  ];
+  function fxSane(v) { const n = Number(v); return v !== null && v !== "" && isFinite(n) && n >= FX_MIN && n <= FX_MAX; }
+  function fxCfg() {
+    try {
+      const c = JSON.parse(localStorage.getItem(FX_KEY) || "null") || {};
+      return {
+        auto: c.auto && fxSane(c.auto.rate) ? c.auto : null,
+        manual: fxSane(c.manual) ? Number(c.manual) : null,
+        useManual: !!c.useManual && fxSane(c.manual),
+        lastTry: Number(c.lastTry) || 0, lastError: c.lastError || ""
+      };
+    } catch (e) { return { auto: null, manual: null, useManual: false, lastTry: 0, lastError: "" }; }
+  }
+  function saveFxCfg(c) { try { localStorage.setItem(FX_KEY, JSON.stringify(c)); } catch (e) {} }
+  function appInrRate() {
+    const c = fxCfg();
+    if (c.useManual && c.manual != null) return { rate: c.manual, kind: "manual", source: "Your rate", date: "" };
+    if (c.auto) return { rate: Number(c.auto.rate), kind: "live", source: c.auto.source, date: c.auto.date, fetchedAt: c.auto.fetchedAt };
+    return null;
+  }
+  function workbookInrRate(model) {
+    const row = model ? fxRow(model, "INR") : null;
+    const e = row ? fxEffective(row) : null;
+    return e && isFinite(e) && e !== 0 ? 1 / e : null;
+  }
+  /* Display copy of the model: the workbook's INR row uses the app rate ("1 USD =" column, read first by FX!D).
+     Excel-faithful totals (parity, cross-check, snapshot prefill, Save Excel) keep using the unmodified model. */
+  function displayModel(model) {
+    const a = appInrRate();
+    if (!a || !model || !Array.isArray(model.fx)) return model;
+    if (!fxRow(model, "INR")) return model;
+    return Object.assign({}, model, {
+      fx: model.fx.map(function (r) {
+        return String(r.code).trim().toUpperCase() === "INR" ? Object.assign({}, r, { perUsd: a.rate }) : r;
+      })
+    });
+  }
+  let fxBusy = false;
+  async function fetchFxRate() {
+    if (fxBusy) return { ok: false, reason: "busy" };
+    fxBusy = true;
+    const c = fxCfg();
+    c.lastTry = Date.now();
+    const errs = [];
+    try {
+      for (let i = 0; i < FX_SOURCES.length; i++) {
+        const s = FX_SOURCES[i];
+        let ctl = null, timer = null;
+        try {
+          if (typeof AbortController !== "undefined") { ctl = new AbortController(); timer = setTimeout(function () { ctl.abort(); }, 8000); }
+          const res = await fetch(s.url, { method: "GET", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", mode: "cors", signal: ctl ? ctl.signal : undefined });
+          if (!res || !res.ok) throw new Error("HTTP " + (res ? res.status : "?"));
+          const j = await res.json();
+          const v = Number(s.pick(j));
+          if (!fxSane(v)) throw new Error("rate " + (isFinite(v) ? v : "missing") + " outside " + FX_MIN + "–" + FX_MAX);
+          c.auto = { rate: v, source: s.name, date: s.date(j) || todayISO(), fetchedAt: Date.now() };
+          c.lastError = "";
+          saveFxCfg(c);
+          return { ok: true, rate: v, source: s.name };
+        } catch (e) {
+          errs.push(s.name + ": " + (e && e.name === "AbortError" ? "timed out" : (e && e.message) || "failed"));
+        } finally { if (timer) clearTimeout(timer); }
+      }
+      c.lastError = errs.join("; ");
+      saveFxCfg(c);
+      return { ok: false, reason: c.lastError };
+    } finally { fxBusy = false; }
+  }
+  function fxAutoAllowed() {
+    if (isTestHost() && !window.__PF_FX_ALLOW_TEST) return false; // tests mock fetch and opt in explicitly
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+    return typeof fetch === "function";
+  }
+  async function maybeAutoFx() {
+    if (!fxAutoAllowed()) return;
+    const c = fxCfg();
+    const now = Date.now();
+    if (c.auto && now - (c.auto.fetchedAt || 0) < FX_TTL) return;
+    if (c.lastTry && now - c.lastTry < FX_RETRY && (!c.auto || now - (c.auto.fetchedAt || 0) < FX_TTL * 4)) return;
+    const before = appInrRate();
+    const r = await fetchFxRate();
+    const after = appInrRate();
+    const changed = r.ok && (!before || !after || before.rate !== after.rate || before.kind !== after.kind);
+    if ((changed || (state.view === "more" && state.moreScreen === "xrate")) && state.ready && !state.sheet && !(lock && lock.locked)) render();
+  }
+  function fmtRate(v) { return Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 }); }
+  function fmtFetched(ms) {
+    if (!ms) return "";
+    return new Date(ms).toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short" }) + " ET";
+  }
+  function renderFxChip(model) {
+    const a = appInrRate();
+    const wb = workbookInrRate(model);
+    if (!a && wb == null) return "";
+    const rate = a ? a.rate : wb;
+    const label = a ? (a.kind === "manual" ? "Your rate" : "Live") : "Workbook rate";
+    return '<button type="button" class="fx-chip" data-act="goto-xrate" data-testid="fx-chip"><span>1 USD = ₹' + escapeHtml(fmtRate(rate)) +
+      '</span><span class="chip' + (a && a.kind === "live" ? " green" : "") + '">' + escapeHtml(label) + "</span>" + svg("chev", 16) + "</button>";
+  }
+  function renderXRate(model) {
+    const c = fxCfg();
+    const a = appInrRate();
+    const wb = workbookInrRate(model);
+    const hasRow = !!fxRow(model, "INR");
+    let html = backFromSub("xrate") + titleRow("Exchange rate") + '</div><div id="views" class="view" data-testid="screen-xrate">';
+    html += '<div class="hero-lite" data-testid="xrate-inuse"><div class="kicker">Rate in use · INR per USD</div><div class="value" data-testid="xrate-value">' +
+      (a ? "1 USD = ₹" + escapeHtml(fmtRate(a.rate)) : wb != null ? "1 USD = ₹" + escapeHtml(fmtRate(wb)) : "—") + "</div>";
+    if (a && a.kind === "manual") html += '<div class="meta" data-testid="xrate-source">Source: your rate (override on)</div>';
+    else if (a) html += '<div class="meta" data-testid="xrate-source">Source: ' + escapeHtml(a.source) + " · rate date " + escapeHtml(fmtChartDate(a.date) || a.date) + "</div>" +
+      '<div class="meta">Updated ' + escapeHtml(fmtFetched(a.fetchedAt)) + "</div>";
+    else html += '<div class="meta" data-testid="xrate-source">Source: workbook FX sheet (no live rate fetched yet)</div>';
+    html += "</div>";
+    if (!hasRow) html += '<div class="banner amber" data-testid="xrate-norow">Your workbook has no INR row on the FX sheet, so there is nothing for the app rate to adjust.</div>';
+    html += '<div class="sheet-actions" style="margin-top:0"><button type="button" class="btn secondary" data-act="fx-refresh" data-testid="fx-refresh">' + (fxBusy ? "Refreshing…" : "Refresh now") + "</button></div>";
+    if (c.lastError) html += '<p class="help-line" style="text-align:left" data-testid="xrate-error">Last refresh did not update the rate (' + escapeHtml(c.lastError) + "). The last good rate is kept.</p>";
+    html += '<div class="section-label">My rate</div><div class="list-card">';
+    html += '<button type="button" class="row" data-act="fx-manual-edit" data-testid="fx-manual-edit"><div class="body"><div class="title">My rate</div><div class="meta">' +
+      (c.manual != null ? "1 USD = ₹" + escapeHtml(fmtRate(c.manual)) : "Not set") + "</div></div>" + svg("chev", 18) + "</button>";
+    html += '<div class="row"><div class="body"><div class="title">Use my rate</div><div class="meta">Override the live rate with my rate</div></div>' +
+      '<button type="button" class="switch' + (c.useManual ? " on" : "") + '" role="switch" aria-checked="' + (c.useManual ? "true" : "false") + '" data-act="fx-use-manual" data-testid="fx-use-manual"><span></span></button></div>';
+    html += "</div>";
+    html += '<div class="section-label">Workbook</div><div class="list-card"><div class="row static"><div class="body"><div class="title">FX sheet rate</div><div class="meta">' +
+      (wb != null ? "1 USD = ₹" + escapeHtml(fmtRate(wb)) : "No INR rate") + " · unchanged, used by Excel</div></div></div></div>";
+    html += '<p class="help-line" style="text-align:left">When the app opens online it asks a public exchange-rate service for today\'s rupee rate (about four times a day at most). Only the request is sent, never your data. A rate outside ' + FX_MIN + "–" + FX_MAX +
+      " is ignored. Offline, the last good rate is kept. This rate only changes the USD totals shown in the app; it is never written to Excel. History snapshots are still prefilled with the workbook's own rates.</p>";
+    html += "</div>";
+    return html;
+  }
+  function openFxManual() {
+    const c = fxCfg();
+    state.sheet = { kind: "fx-manual" };
+    openSheet('<div class="sheet-handle"></div><div class="sheet-head"><button class="pill ghost" data-act="close-sheet">Cancel</button><h2>My rate</h2><span style="width:64px"></span></div>' +
+      '<form class="sheet-body" data-form="fx-manual" novalidate>' +
+      '<div class="field" data-field="rate"><label for="fx_rate">Rupees per 1 US dollar</label><input id="fx_rate" name="rate" inputmode="decimal" autocomplete="off" placeholder="e.g. 84.50" value="' + (c.manual != null ? escapeHtml(String(c.manual)) : "") + '">' +
+      '<div class="hint">Between ' + FX_MIN + " and " + FX_MAX + '.</div><div class="err" hidden></div></div>' +
+      '<div class="sheet-actions"><button type="submit" class="btn" data-testid="fx-manual-save">Save and use my rate</button></div></form>');
+  }
+  function submitFxManual(form) {
+    const v = String((form.querySelector('[name="rate"]') || {}).value || "").replace(/[,\s₹]/g, "");
+    if (!fxSane(v)) { showErrors(form, { rate: "Enter a rate between " + FX_MIN + " and " + FX_MAX + "." }); return; }
+    const c = fxCfg(); c.manual = Number(v); c.useManual = true; saveFxCfg(c);
+    closeSheet(); render(); toast("Using your rate: 1 USD = ₹" + fmtRate(c.manual));
+  }
+
+  /* ---------- Locked backup & restore (AES-GCM, PBKDF2-SHA256) ---------- */
+  const BK_LAST_KEY = "pf-backup-last";
+  const BK_LATER_KEY = "pf-backup-later";
+  const FIRST_USE_KEY = "pf-first-use";
+  const BK_ITER = 310000;
+  const BK_FORMAT = "portfolio-locked-backup";
+  const BK_LS_KEYS = ["pf-theme", "pf-hint-dismissed", "pf-hide-amounts", "pf-hide-on-open", "pf-reminders", "pf-fx"];
+  function lastBackupISO() { try { return localStorage.getItem(BK_LAST_KEY) || ""; } catch (e) { return ""; } }
+  function firstUseISO() { try { return localStorage.getItem(FIRST_USE_KEY) || ""; } catch (e) { return ""; } }
+  function markFirstUse() { try { if (!localStorage.getItem(FIRST_USE_KEY)) localStorage.setItem(FIRST_USE_KEY, todayISO()); } catch (e) {} }
+  function shouldShowBackupReminder(today) {
+    if (!remindCfg().backup) return false;
+    today = today || todayISO();
+    try { if (sessionStorage.getItem(BK_LATER_KEY) === today) return false; } catch (e) {}
+    const last = lastBackupISO();
+    if (last) return daysBetweenISO(last.slice(0, 10), today) > 30;
+    const first = firstUseISO();
+    if (!first) return false;
+    return daysBetweenISO(first.slice(0, 10), today) >= 1; // never on the first day of use
+  }
+  function renderBackupBanner() {
+    if (!shouldShowBackupReminder()) return "";
+    const last = lastBackupISO();
+    return '<div class="banner info" data-testid="backup-banner"><span class="title">Backup reminder</span>' +
+      (last ? "Your last locked backup was " + escapeHtml(fmtChartDate(last)) + "." : "You have not made a locked backup yet.") +
+      " It takes about 20 seconds." +
+      '<div class="banner-actions"><button type="button" class="pill navy" data-act="goto-backup" data-testid="backup-banner-go">Back up now</button>' +
+      '<button type="button" class="pill ghost" data-act="backup-later" data-testid="backup-banner-later">Later</button></div></div>';
+  }
+  function bytesToB64(u8) {
+    let s = "";
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  async function bkKey(password, salt, iter) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: salt, iterations: iter }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  async function collectBackupPayload() {
+    const file = await idbGet("file");
+    const ls = {};
+    BK_LS_KEYS.forEach(function (k) { try { const v = localStorage.getItem(k); if (v != null) ls[k] = v; } catch (e) {} });
+    return {
+      app: "Portfolio", kind: "app-data", v: 1, createdAt: new Date().toISOString(), createdDay: todayISO(),
+      idb: {
+        file: file ? bytesToB64(new Uint8Array(file)) : null,
+        fileName: (await idbGet("fileName")) || null,
+        fileDate: (await idbGet("fileDate")) || null,
+        pending: (await idbGet("pending")) || []
+      },
+      ls: ls
+    };
+  }
+  async function encryptBackup(password, payload) {
+    if (!cryptoOk()) throw new Error("This browser cannot encrypt");
+    const salt = randBytes(16), iv = randBytes(12);
+    const key = await bkKey(password, salt, BK_ITER);
+    const pt = new TextEncoder().encode(JSON.stringify(payload));
+    const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, key, pt);
+    return JSON.stringify({ format: BK_FORMAT, v: 1, app: "Portfolio", created: payload.createdAt,
+      kdf: { name: "PBKDF2", hash: "SHA-256", iterations: BK_ITER, salt: bytesToB64(salt) },
+      cipher: { name: "AES-GCM", iv: bytesToB64(iv) }, data: bytesToB64(new Uint8Array(ct)) });
+  }
+  function parseBackupEnvelope(text) {
+    let env;
+    try { env = JSON.parse(text); } catch (e) { return null; }
+    if (!env || env.format !== BK_FORMAT || !env.kdf || !env.cipher || !env.data) return null;
+    if (env.kdf.name !== "PBKDF2" || env.kdf.hash !== "SHA-256" || env.cipher.name !== "AES-GCM") return null;
+    if (!(Number(env.kdf.iterations) >= 100000 && Number(env.kdf.iterations) <= 10000000)) return null;
+    return env;
+  }
+  async function decryptBackup(password, text) {
+    const env = typeof text === "string" ? parseBackupEnvelope(text) : text;
+    if (!env) { const e = new Error("Not a Portfolio backup file"); e.code = "format"; throw e; }
+    const key = await bkKey(password, b64d(env.kdf.salt), Number(env.kdf.iterations));
+    let pt;
+    try { pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(env.cipher.iv) }, key, b64d(env.data)); }
+    catch (e) { const er = new Error("Wrong password, or the file is damaged"); er.code = "password"; throw er; }
+    const payload = JSON.parse(new TextDecoder().decode(pt));
+    if (!payload || payload.app !== "Portfolio" || !payload.idb) { const e = new Error("Not a Portfolio backup file"); e.code = "format"; throw e; }
+    return payload;
+  }
+  async function applyBackupPayload(payload) {
+    const d = payload.idb || {};
+    await idbSet("file", d.file ? b64d(d.file).buffer : null);
+    await idbSet("fileName", d.fileName || null);
+    await idbSet("fileDate", d.fileDate || null);
+    await idbSet("pending", Array.isArray(d.pending) ? d.pending : []);
+    const ls = payload.ls || {};
+    BK_LS_KEYS.forEach(function (k) {
+      try { if (Object.prototype.hasOwnProperty.call(ls, k)) localStorage.setItem(k, String(ls[k])); else localStorage.removeItem(k); } catch (e) {}
+    });
+    try {
+      localStorage.setItem(BK_LAST_KEY, String(payload.createdDay || String(payload.createdAt || "").slice(0, 10) || todayISO()));
+      if (!localStorage.getItem(FIRST_USE_KEY)) localStorage.setItem(FIRST_USE_KEY, todayISO());
+    } catch (e) {}
+  }
+  function backupFileName(day) { return "Portfolio-Backup-" + (day || todayISO()) + ".json"; }
+  function renderBackup() {
+    const last = lastBackupISO();
+    let html = backFromSub("backup") + titleRow("Backup & restore") + '</div><div id="views" class="view" data-testid="screen-backup">';
+    html += '<div class="hero-lite" data-testid="backup-last"><div class="kicker">Last locked backup</div><div class="value">' +
+      escapeHtml(last ? fmtChartDate(last) : "Never") + "</div></div>";
+    html += '<div class="list-card">';
+    html += '<button type="button" class="row" data-act="bk-make" data-testid="bk-make"><div class="body"><div class="title">Make locked backup</div><div class="meta">Password-protected copy of all app data</div></div>' + svg("chev", 18) + "</button>";
+    html += '<button type="button" class="row" data-act="bk-restore" data-testid="bk-restore"><div class="body"><div class="title">Restore from backup</div><div class="meta">Replaces the data in this app</div></div>' + svg("chev", 18) + "</button>";
+    html += "</div>";
+    html += '<p class="help-line" style="text-align:left">The backup holds your workbook copy, unsaved entries and app settings, locked with AES-256 and your password. Save it to Files (On My iPhone, iCloud Drive or a USB drive). Without the password nobody can open it, and it cannot be recovered if you forget it. App lock PIN and Face ID are not included; set them up again after a restore. Your Excel file is not changed.</p>';
+    html += '<input type="file" id="restore-file" hidden data-testid="restore-file">';
+    html += "</div>";
+    return html;
+  }
+  function pwField(name, label, ac) {
+    return '<div class="field" data-field="' + name + '"><label for="bk_' + name + '">' + label + '</label><input id="bk_' + name + '" name="' + name + '" type="password" autocomplete="' + ac + '" autocapitalize="off" spellcheck="false"><div class="err" hidden></div></div>';
+  }
+  function sheetHead(title) {
+    return '<div class="sheet-handle"></div><div class="sheet-head"><button class="pill ghost" data-act="close-sheet">Cancel</button><h2>' + escapeHtml(title) + '</h2><span style="width:64px"></span></div>';
+  }
+  function openBackupMake() {
+    state.sheet = { kind: "bk-make" };
+    state.bkFile = null;
+    openSheet(sheetHead("Locked backup") + '<form class="sheet-body" data-form="bk-make" novalidate>' +
+      '<div class="banner info">Choose a password you will remember. It is needed to restore and cannot be reset.</div>' +
+      pwField("p1", "Password (at least 8 characters)", "new-password") + pwField("p2", "Repeat password", "new-password") +
+      '<div class="sheet-actions"><button type="submit" class="btn" data-testid="bk-create">Create backup</button></div></form>');
+  }
+  async function submitBackupMake(form) {
+    const p1 = form.querySelector('[name="p1"]').value, p2 = form.querySelector('[name="p2"]').value;
+    if (p1.length < 8) { showErrors(form, { p1: "Use at least 8 characters." }); return; }
+    if (p1 !== p2) { showErrors(form, { p2: "Passwords do not match." }); return; }
+    showErrors(form, {});
+    const btn = form.querySelector('[type="submit"]'); if (btn) { btn.disabled = true; btn.textContent = "Locking…"; }
+    try {
+      await persist();
+      const payload = await collectBackupPayload();
+      const text = await encryptBackup(p1, payload);
+      const name = backupFileName(payload.createdDay);
+      state.bkFile = new File([text], name, { type: "application/json" });
+      state.bkDay = payload.createdDay;
+      openSheet(sheetHead("Backup ready") + '<div class="sheet-body" data-testid="bk-ready">' +
+        '<div class="hero-lite"><div class="kicker">Locked file</div><div class="value" style="font-size:16px;word-break:break-all">' + escapeHtml(name) + '</div><div class="meta">' +
+        Math.max(1, Math.round(text.length / 1024)) + " KB · AES-256 · " + (payload.idb.pending.length) + " unsaved entr" + (payload.idb.pending.length === 1 ? "y" : "ies") + " included</div></div>" +
+        '<div class="sheet-actions"><button type="button" class="btn" data-act="bk-share" data-testid="bk-share">Save backup file</button></div>' +
+        '<p class="help-line">In the share sheet tap Save to Files, then pick On My iPhone or iCloud Drive.</p></div>');
+    } catch (e) {
+      console.error(e);
+      if (btn) { btn.disabled = false; btn.textContent = "Create backup"; }
+      showErrors(form, { p2: "Could not create the backup: " + (e && e.message ? e.message : "error") });
+    }
+  }
+  function recordBackupDone() {
+    try { localStorage.setItem(BK_LAST_KEY, state.bkDay || todayISO()); } catch (e) {}
+  }
+  async function shareBackupFile() {
+    const file = state.bkFile;
+    if (!file) return;
+    let shared = false;
+    if (navigator.canShare && navigator.share) {
+      try {
+        if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: file.name }); shared = true; }
+      } catch (e) {
+        if (e && e.name === "AbortError") { toast("Share canceled — backup not saved"); return; }
+      }
+    }
+    if (!shared) {
+      const url = URL.createObjectURL(file);
+      const a = document.createElement("a");
+      a.href = url; a.download = file.name;
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
+    }
+    recordBackupDone();
+    state.bkFile = null;
+    closeSheet(); render();
+    toast("Backup saved: " + file.name);
+  }
+  async function onRestoreFile(file) {
+    if (!file) return;
+    let text = "";
+    try { text = await file.text(); } catch (e) { toast("Could not read that file"); return; }
+    const env = parseBackupEnvelope(text);
+    if (!env) { toast("That is not a Portfolio backup file"); return; }
+    state.bkEnv = env;
+    state.sheet = { kind: "bk-restore" };
+    openSheet(sheetHead("Restore backup") + '<form class="sheet-body" data-form="bk-restore" novalidate>' +
+      '<div class="banner info">' + escapeHtml(file.name) + (env.created ? " · made " + escapeHtml(fmtFetched(Date.parse(env.created))) : "") + "</div>" +
+      pwField("pw", "Backup password", "current-password") +
+      '<div class="sheet-actions"><button type="submit" class="btn" data-testid="bk-unlock">Unlock</button></div></form>');
+  }
+  async function submitBackupRestore(form) {
+    const pw = form.querySelector('[name="pw"]').value;
+    if (!pw) { showErrors(form, { pw: "Enter the backup password." }); return; }
+    const btn = form.querySelector('[type="submit"]'); if (btn) { btn.disabled = true; btn.textContent = "Unlocking…"; }
+    try {
+      const payload = await decryptBackup(pw, state.bkEnv);
+      state.bkPayload = payload;
+      const d = payload.idb || {};
+      const curPending = (state.pending || []).length;
+      openSheet(sheetHead("Replace app data?") + '<div class="sheet-body" data-testid="bk-confirm">' +
+        '<div class="hero-lite"><div class="kicker">Backup contents</div><div class="value" style="font-size:16px">' + escapeHtml(d.fileName || "No workbook") + "</div>" +
+        '<div class="meta">Made ' + escapeHtml(fmtFetched(Date.parse(payload.createdAt))) + " · " + (Array.isArray(d.pending) ? d.pending.length : 0) + " unsaved entr" + ((d.pending || []).length === 1 ? "y" : "ies") + "</div></div>" +
+        '<div class="banner amber">This replaces everything in this app with the backup' + (curPending ? ", including " + curPending + " unsaved change" + (curPending > 1 ? "s" : "") + " here now" : "") + ". The app will reload. Your Excel file is not changed.</div>" +
+        '<div class="sheet-actions"><button type="button" class="btn" data-act="bk-apply" data-testid="bk-apply">Replace and reload</button></div></div>');
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.textContent = "Unlock"; }
+      showErrors(form, { pw: e && e.code === "password" ? "Wrong password, or the file is damaged. Nothing was changed." : "Not a Portfolio backup file." });
+      const inp = form.querySelector('[name="pw"]'); if (inp) { inp.value = ""; inp.focus(); }
+    }
+  }
+  async function applyRestore() {
+    const payload = state.bkPayload;
+    if (!payload) return;
+    await applyBackupPayload(payload);
+    state.bkPayload = null; state.bkEnv = null;
+    toast("Backup restored — reloading");
+    setTimeout(function () { location.reload(); }, 400);
+  }
   async function boot() {
     applyTheme();
     loadHidePrefs();
+    markFirstUse();
     try {
       const ab = await idbGet("file");
       if (ab) {
@@ -4723,6 +5292,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     let lk = { locked: false };
     try { lk = await initLock(); } catch (e) { console.warn("lock init failed", e); }
     if (!lk.locked) render();
+    maybeAutoFx().catch(function () {});
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") maybeAutoFx().catch(function () {}); });
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !window.__PF_NO_SW) {
       navigator.serviceWorker.register("sw.js").catch(function () {});
     }
@@ -4738,6 +5309,9 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     interestReceivedYtd: interestReceivedYtd, countrySplit: countrySplit, inferCountry: inferCountry,
     yearOfMonthIdx: yearOfMonthIdx, historyPoints: historyPoints,
     remindCfg: remindCfg, addMonthsISO: addMonthsISO,
+    upcomingIncome: upcomingIncome, upcomingPeriod: upcomingPeriod, pmtReference: pmtReference,
+    fx: { cfg: fxCfg, fetchNow: fetchFxRate, maybeAuto: maybeAutoFx, appRate: appInrRate, workbookRate: workbookInrRate, displayModel: displayModel, sane: fxSane, sources: FX_SOURCES },
+    backup: { collect: collectBackupPayload, encrypt: encryptBackup, decrypt: decryptBackup, parse: parseBackupEnvelope, apply: applyBackupPayload, shouldShow: shouldShowBackupReminder, last: lastBackupISO, firstUse: firstUseISO, iterations: BK_ITER, fileName: backupFileName },
     money: money, moneyCur: moneyCur,
     hide: { isOn: function () { return hideAmounts; }, set: saveHideAmounts, hideOnOpen: function () { return hideOnOpen; }, setHideOnOpen: saveHideOnOpen },
     lock: { cfg: lockCfg, lockNow: lockNow, isLocked: function () { return lock.locked; }, bioAvail: function () { return lock.bioAvail; } }

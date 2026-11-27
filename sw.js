@@ -1,5 +1,5 @@
 /* App-shell only. Never caches user workbooks or entered data (those live in IndexedDB on the device). */
-const CACHE = 'portfolio-app-v13';
+const CACHE = 'portfolio-app-v14';
 const ASSETS = ['./', './index.html', './manifest.json', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -14,6 +14,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+  // Cross-origin requests (e.g. the exchange-rate API) are never intercepted or cached.
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
   const isShell = ASSETS.some((a) => path.endsWith(a.replace('./', '/')) ) || path.endsWith('/');
