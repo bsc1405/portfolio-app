@@ -485,11 +485,43 @@ button.row { display: flex; }
   padding: 16px 2px 6px; color: var(--secondary);
   font-size: 15px; line-height: 1.4; font-weight: 500;
 }
-.nw-chart svg.trend { width: 100%; height: 148px; display: block; margin-top: 10px; }
+.nw-chart svg.trend { width: 100%; height: 148px; display: block; margin-top: 0; }
+.nw-chart .chart-plot { display: flex; align-items: stretch; gap: 8px; margin-top: 10px; }
+.nw-chart .chart-ylabels {
+  display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end;
+  min-width: 4.6em; padding: 8px 0 2px;
+  font-size: 10px; font-weight: 600; color: var(--secondary); line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.nw-chart .chart-plot svg.trend { flex: 1; min-width: 0; height: 148px; }
 .nw-chart .chart-axis {
   display: flex; justify-content: space-between; margin-top: 2px;
   font-size: 11px; color: var(--secondary); font-weight: 600;
 }
+.interest-card, .split-card, .hero-lite {
+  display: block; width: 100%; text-align: left;
+  background: var(--bg-elev); border-radius: 20px;
+  box-shadow: var(--shadow-sm); padding: 16px; margin: 0 0 12px;
+  color: inherit; border: 0;
+}
+.split-card:active { transform: scale(0.985); }
+.interest-card .kicker, .split-card .kicker, .hero-lite .kicker {
+  font-size: 12px; font-weight: 600; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--secondary);
+}
+.interest-card .value, .hero-lite .value {
+  font-size: 20px; font-weight: 700; letter-spacing: -0.4px; line-height: 1.2; margin-top: 4px;
+}
+.interest-card .help-line { text-align: left; margin: 10px 0 0; font-size: 12px; }
+.split-lines { margin-top: 10px; }
+.split-line {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+  font-size: 15px; font-weight: 650; padding: 4px 0;
+}
+.split-line span:last-child { font-variant-numeric: tabular-nums; }
+.split-group { margin-bottom: 16px; }
+.split-group .hero-lite { margin-top: 0; }
+.row.static { cursor: default; }
 :root[data-theme="dark"] .nw-chart:not(.down):not(.flat) { --chart-stroke: #3ECFAF; }
 :root[data-theme="dark"] .nw-chart.down { --chart-stroke: #FF8A7A; }
 @media (prefers-color-scheme: dark) {
@@ -1189,6 +1221,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       const cRv = colOf(h, ["received"]) || "J";
       const cK = colOf(h, ["principal left"]) || "K";
       const cNt = colOf(h, ["notes"]) || "L";
+      const cCountry = colOf(h, ["country"]);
       for (let r = 6; r <= 30; r++) {
         const idv = cell(loans, cId + r);
         const slot = r - 5;
@@ -1204,6 +1237,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
           freq: cell(loans, cFq + r) || "",
           startISO: parseDateCell(cell(loans, cSt + r)),
           notes: cell(loans, cNt + r) || "",
+          country: cCountry ? (cell(loans, cCountry + r) || "") : "",
           receivedCached: num(cell(loans, cRv + r)),
           principalCached: cell(loans, cK + r),
           unpaidCached: num(cell(loans, "S" + (9 + slot))),
@@ -1251,6 +1285,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         currency: colOf(dh, ["currency"]) || "E", usd: colOf(dh, ["usd"]) || "F",
         updated: colOf(dh, ["updated"]) || "G", notes: colOf(dh, ["notes"]) || "H"
       };
+      const dCountry = colOf(dh, ["country"]);
       model.debtRange = { sheet: loans.name, header: debtHeader, first: debtHeader + 1, last: debtHeader + 60, cols: dCols };
       for (let r = debtHeader + 1; r <= debtHeader + 60; r++) {
         const nm = cell(loans, dCols.name + r);
@@ -1263,6 +1298,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
           usdCached: num(cell(loans, dCols.usd + r)),
           updatedISO: parseDateCell(cell(loans, dCols.updated + r)),
           notes: cell(loans, dCols.notes + r) || "",
+          country: dCountry ? (cell(loans, dCountry + r) || "") : "",
           sheet: loans.name
         });
       }
@@ -1278,6 +1314,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         usd: colOf(h, ["usd"]) || "E", updated: colOf(h, ["updated"]) || "F",
         notes: colOf(h, ["notes"]) || "G"
       };
+      const aCountry = colOf(h, ["country"]);
       model.accountRange = { sheet: accounts.name, first: 5, last: 104, cols: cols };
       for (let r = 5; r <= 104; r++) {
         const nm = cell(accounts, cols.name + r);
@@ -1290,6 +1327,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
           usdCached: num(cell(accounts, cols.usd + r)),
           updatedISO: parseDateCell(cell(accounts, cols.updated + r)),
           notes: cell(accounts, cols.notes + r) || "",
+          country: aCountry ? (cell(accounts, aCountry + r) || "") : "",
           sheet: accounts.name
         });
       }
@@ -1306,6 +1344,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         updated: colOf(h, ["updated"]) || "I", notes: colOf(h, ["notes"]) || "J",
         usd: colOf(h, ["usd equity", "usd"]) || "K"
       };
+      const pCountry = colOf(h, ["country"]);
       model.propertyRange = { sheet: props.name, first: 5, last: 59, cols: cols };
       for (let r = 5; r <= 59; r++) {
         const nm = cell(props, cols.name + r);
@@ -1323,6 +1362,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
           updatedISO: parseDateCell(cell(props, cols.updated + r)),
           notes: cell(props, cols.notes + r) || "",
           usdCached: num(cell(props, cols.usd + r)),
+          country: pCountry ? (cell(props, pCountry + r) || "") : "",
           sheet: props.name
         });
       }
@@ -1793,6 +1833,192 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     return out;
   }
 
+
+  /* Calendar year of a monthIdx value (year * 12 + month, month in 1..12). */
+  function yearOfMonthIdx(idx) {
+    if (idx == null || Number.isNaN(Number(idx))) return null;
+    const m = Number(idx) % 12;
+    return m === 0 ? Math.floor(Number(idx) / 12) - 1 : Math.floor(Number(idx) / 12);
+  }
+
+  /* Interest portion (S) of receipts applied in a calendar year, from the same
+     interest-first schedule as computeLoans. Does not change that function.
+     Open (no schedule) loans contribute 0. Months after as-of are excluded. */
+  function interestReceivedYtd(model, year) {
+    year = year || (todayISO() ? +String(todayISO()).slice(0, 4) : null);
+    const out = { year: year, byCurrency: [], usdTotal: 0, usdComplete: true, missingFx: [] };
+    if (!model || !year) return out;
+    const asOf = model.asOfISO;
+    const asOfM = monthIdx(asOf);
+    const mode = model.loanMode || "usd";
+    const loans = model.loans || [];
+    const terms = loans.map(function (l) { return loanTerms(l, loans, asOf, model); });
+    const checks = (model.receipts || []).map(function (r) { return receiptCheck(r, loans, terms, asOf, mode); });
+    const byCur = {};
+    loans.forEach(function (loan, i) {
+      if (!loan.id || terms[i] !== "OK") return;
+      const kind = loanFreqKind(model, loan);
+      if (kind === "open" || kind === "other") return;
+      if (asOfM == null) return;
+      const startM = monthIdx(loan.startISO);
+      if (startM == null) return;
+      const byMonth = {};
+      (model.receipts || []).forEach(function (r, k) {
+        if (checks[k].status !== "OK" || !ciEq(r.loanId, loan.id)) return;
+        const mi = monthIdx(r.dateISO);
+        byMonth[mi] = (byMonth[mi] || 0) + Number(r.amount);
+      });
+      const apr = Number(loan.apr);
+      let O = Number(loan.opening), P = 0;
+      const cur = curCode(loan.currency);
+      for (let k = 0; k < 360; k++) {
+        const m = startM + k;
+        let Q;
+        if (kind === "monthly") Q = m <= asOfM ? O * apr / 12 : 0;
+        else if (kind === "quarterly" || kind === "yearly") {
+          const step = kind === "yearly" ? 12 : 3;
+          Q = (m <= asOfM && k % step === 0) ? O * apr / (kind === "yearly" ? 1 : 4) : 0;
+        } else Q = 0;
+        const R = m > asOfM ? 0 : (byMonth[m] || 0);
+        const S = Math.min(R, P + Q);
+        const T = Math.min(O, Math.max(0, R - S));
+        if (S > 0 && yearOfMonthIdx(m) === year) {
+          byCur[cur] = (byCur[cur] || 0) + S;
+        }
+        O = Math.max(0, O - T);
+        P = Math.max(0, P + Q - S);
+      }
+    });
+    const codes = Object.keys(byCur).sort();
+    let usdTotal = 0, usdComplete = true, missingFx = [];
+    codes.forEach(function (c) {
+      const native = byCur[c];
+      let rate = null;
+      if (c === "USD") rate = 1;
+      else if (mode === "fx") rate = fxLoanRate(model, c);
+      else rate = NaN;
+      const usdOk = Number.isFinite(rate);
+      const rec = { currency: c, native: native, usd: usdOk ? native * rate : null, rate: usdOk ? rate : null };
+      out.byCurrency.push(rec);
+      if (usdOk) usdTotal += rec.usd;
+      else { usdComplete = false; missingFx.push(c); }
+    });
+    out.usdTotal = usdTotal;
+    out.usdComplete = usdComplete;
+    out.missingFx = missingFx;
+    return out;
+  }
+
+  function normalizeCountry(raw) {
+    const s = String(raw == null ? "" : raw).trim().toLowerCase().replace(/\./g, "");
+    if (/^(usa|us|u s a|united states|united states of america)$/.test(s)) return "USA";
+    if (/^(india|in|bharat|hindustan)$/.test(s)) return "India";
+    return "";
+  }
+  /* Country field if the workbook already has one; otherwise currency (USD→USA, INR→India). */
+  function inferCountry(row) {
+    const fromField = normalizeCountry(row && row.country);
+    if (fromField) return fromField;
+    const c = curCode(row && row.currency);
+    if (c === "USD") return "USA";
+    if (c === "INR") return "India";
+    return "Unassigned";
+  }
+  function holdingBucket(type) {
+    const t = String(type == null ? "" : type).trim().toLowerCase();
+    if (t === "bank" || t === "cash") return "Safer";
+    if (t === "investments" || t === "crypto") return "Growth";
+    return String(type == null || String(type).trim() === "" ? "Other" : type).trim();
+  }
+  function addSplitAmt(bucket, currency, native, usd) {
+    if (!bucket.byCur[currency]) bucket.byCur[currency] = 0;
+    bucket.byCur[currency] += native;
+    if (Number.isFinite(usd)) bucket.usd += usd;
+    else bucket.usdOk = false;
+  }
+  function emptyBucket(name) {
+    return { name: name, byCur: {}, usd: 0, usdOk: true };
+  }
+  function countryGroup(name) {
+    return { country: name, holdings: {}, loans: {}, debts: {}, holdingsUsd: 0, loansUsd: 0, debtsUsd: 0, usdTotal: 0, usdOk: true, nativeByCur: {} };
+  }
+  function finishBuckets(map) {
+    return Object.keys(map).sort(function (a, b) {
+      const order = { Safer: 0, Growth: 1 };
+      const da = order.hasOwnProperty(a) ? order[a] : 2;
+      const db = order.hasOwnProperty(b) ? order[b] : 2;
+      if (da !== db) return da - db;
+      return a.localeCompare(b);
+    }).map(function (k) {
+      const b = map[k];
+      const curs = Object.keys(b.byCur).sort();
+      return { name: b.name, byCur: b.byCur, currencies: curs, usd: b.usd, usdOk: b.usdOk };
+    }).filter(function (b) { return b.currencies.some(function (c) { return Math.abs(b.byCur[c]) > 0.0000001; }) || Math.abs(b.usd) > 0.0000001; });
+  }
+
+  /* Holdings, loans (principal left) and debts grouped by country. App-only; no new workbook fields. */
+  function countrySplit(model, comp) {
+    const groups = { USA: countryGroup("USA"), India: countryGroup("India"), Unassigned: countryGroup("Unassigned") };
+    function into(country, kind, bucketName, currency, native, usd) {
+      const g = groups[country] || groups.Unassigned;
+      if (!g[kind][bucketName]) g[kind][bucketName] = emptyBucket(bucketName);
+      addSplitAmt(g[kind][bucketName], currency, native, usd);
+      if (!g.nativeByCur[currency]) g.nativeByCur[currency] = 0;
+      const signed = kind === "debts" ? -native : native;
+      g.nativeByCur[currency] += signed;
+      if (Number.isFinite(usd)) {
+        if (kind === "holdings") g.holdingsUsd += usd;
+        else if (kind === "loans") g.loansUsd += usd;
+        else g.debtsUsd += usd;
+      } else g.usdOk = false;
+    }
+    (model.accounts || []).forEach(function (a) {
+      if (!isNum(a.balance)) return;
+      const cur = curCode(a.currency);
+      const rate = fxRateAccount(model, a.currency);
+      const usd = Number.isFinite(rate) ? Number(a.balance) * rate : NaN;
+      into(inferCountry(a), "holdings", holdingBucket(a.type), cur, Number(a.balance), usd);
+    });
+    (model.properties || []).forEach(function (p) {
+      if (!p.include || !isNum(p.value)) return;
+      const eq = Number(p.value) - (isNum(p.mortgage) ? Number(p.mortgage) : 0);
+      const cur = curCode(p.currency);
+      const rate = fxRate(model, p.currency);
+      const usd = Number.isFinite(rate) ? eq * rate : NaN;
+      into(inferCountry(p), "holdings", "Growth", cur, eq, usd);
+    });
+    const loanRes = (comp && comp.loans) || [];
+    (model.loans || []).forEach(function (l) {
+      if (!l.id) return;
+      const r = loanRes.find(function (x) { return x.id === l.id; }) || {};
+      if (!r.ready || !isNum(r.principal)) return;
+      const cur = curCode(l.currency);
+      const usd = isNum(r.principalUsd) ? Number(r.principalUsd) : NaN;
+      const bucket = String(l.purpose || "").trim() || "Loans";
+      into(inferCountry(l), "loans", bucket, cur, Number(r.principal), usd);
+    });
+    (model.debts || []).forEach(function (d) {
+      if (!isNum(d.balance)) return;
+      const cur = curCode(d.currency);
+      const rate = fxRate(model, d.currency);
+      const usd = Number.isFinite(rate) ? Number(d.balance) * rate : NaN;
+      const bucket = String(d.type || "").trim() || "Other";
+      into(inferCountry(d), "debts", bucket, cur, Number(d.balance), usd);
+    });
+    const order = ["USA", "India", "Unassigned"];
+    const list = [];
+    order.forEach(function (name) {
+      const g = groups[name];
+      g.holdings = finishBuckets(g.holdings);
+      g.loans = finishBuckets(g.loans);
+      g.debts = finishBuckets(g.debts);
+      g.usdTotal = g.holdingsUsd + g.loansUsd - g.debtsUsd;
+      const has = g.holdings.length || g.loans.length || g.debts.length;
+      if (has) list.push(g);
+    });
+    return { groups: list };
+  }
+
   function computeAll(model) {
     const asOf = model.asOfISO;
     const lc = computeLoans(model);
@@ -2127,11 +2353,11 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
   function remindCfg() {
     try {
       const c = JSON.parse(localStorage.getItem(REMIND_KEY) || "null");
-      return { snapshot: !(c && c.snapshot === false), loanDue: !(c && c.loanDue === false) };
-    } catch (e) { return { snapshot: true, loanDue: true }; }
+      return { snapshot: !(c && c.snapshot === false), loanDue: !(c && c.loanDue === false), save: !(c && c.save === false) };
+    } catch (e) { return { snapshot: true, loanDue: true, save: true }; }
   }
   function saveRemindCfg(c) {
-    try { localStorage.setItem(REMIND_KEY, JSON.stringify({ snapshot: !!c.snapshot, loanDue: !!c.loanDue })); } catch (e) {}
+    try { localStorage.setItem(REMIND_KEY, JSON.stringify({ snapshot: !!c.snapshot, loanDue: !!c.loanDue, save: !!c.save })); } catch (e) {}
   }
   function ymOf(iso) { return iso ? String(iso).slice(0, 7) : ""; }
   function hasMonthSnapshot(model, ym) {
@@ -2194,6 +2420,45 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     return html + "</div>";
   }
 
+  const SAVE_LATER_KEY = "pf-save-later";
+  function oldestPendingAt() {
+    let min = null;
+    (state.pending || []).forEach(function (o) {
+      const t = o && o.at;
+      if (typeof t === "number" && t > 0 && (min == null || t < min)) min = t;
+    });
+    return min;
+  }
+  function pendingAgeDays() {
+    const t = oldestPendingAt();
+    if (t == null) return 0;
+    return Math.floor((Date.now() - t) / 86400000);
+  }
+  function saveLaterDay() {
+    try { return sessionStorage.getItem(SAVE_LATER_KEY) || ""; } catch (e) { return ""; }
+  }
+  function dismissSaveLater(day) {
+    try { sessionStorage.setItem(SAVE_LATER_KEY, day); } catch (e) {}
+  }
+  function shouldShowSaveReminder() {
+    if (!remindCfg().save) return false;
+    if (!(state.pending && state.pending.length)) return false;
+    if (pendingAgeDays() < 3) return false;
+    if (saveLaterDay() === todayISO()) return false;
+    return true;
+  }
+  function renderSaveBanner() {
+    if (!shouldShowSaveReminder()) return "";
+    const n = pendingAgeDays();
+    const when = n === 1 ? "1 day ago" : (n + " days ago");
+    return '<div class="banner info" data-testid="save-banner" data-days="' + n + '">' +
+      '<span class="title">Save reminder</span>' +
+      "You have unsaved entries from " + escapeHtml(when) + "." +
+      '<div class="banner-actions">' +
+      '<button type="button" class="pill navy" data-act="save" data-testid="save-banner-save">Save Excel</button>' +
+      '<button type="button" class="pill ghost" data-act="save-later" data-testid="save-banner-later">Later</button>' +
+      "</div></div>";
+  }
 
   function applyTheme() {
     const root = document.documentElement;
@@ -2358,6 +2623,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       html += '<div class="pending-bar"><span>' + state.pending.length + " unsaved change" + (state.pending.length > 1 ? "s" : "") +
         "</span><button class=\"pill navy\" data-act=\"save\">Save Excel</button></div>";
     }
+    html += renderSaveBanner();
     if (!comp.complete) {
       html += '<div class="banner amber" data-testid="status-banner"><span class="title">' + escapeHtml(STATUS_INCOMPLETE) +
         "</span>A loan or payment needs attention (Excel status: Setup / receipts incomplete). Net worth shows once that is fixed, just like Excel.</div>";
@@ -2385,6 +2651,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     html += "</div>";
     html += renderNwChart(model);
     html += "</div>";
+    html += renderInterestYtdCard(model);
+    html += renderCountrySplitCard(model, comp);
     html += "<div class=\"stat-row\">";
     html += '<button class="stat pressable" data-act="goto-assets"><div class="k">Accounts (in NW)</div><div class="v ' + moneyClass(comp.accountsUsd) + '" data-testid="accounts-value">' + money(comp.accountsUsd) + "</div></button>";
     html += '<button class="stat pressable" data-act="goto-assets"><div class="k">Properties equity</div><div class="v ' + moneyClass(comp.equityAll) + '" data-testid="equity-value">' + money(comp.equityAll) + "</div></button>";
@@ -2621,6 +2889,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     if (state.moreScreen === "guide") return renderGuide(model);
     if (state.moreScreen === "security") return renderSecurity();
     if (state.moreScreen === "reminders") return renderReminders();
+    if (state.moreScreen === "countries") return renderCountrySplit(model, comp);
     let html = headerBar("More", "Menu") + '<div id="views" class="view" data-testid="screen-menu">';
     const items = [
       ["debts", "Debts", "Loans sheet · money you owe", money(comp.debtsUsd)],
@@ -2628,10 +2897,11 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       ["insurance", "Insurance", "Policies", model.insurance.length ? String(model.insurance.length) : ""],
       ["business", "Business", "One row per business / entity", model.business.length ? String(model.business.length) : ""],
       ["history", "History", "Balance history", ""],
+      ["countries", "USA & India", "Holdings, loans and debts by country", ""],
       ["fx", "FX", "Currencies & FX", model.fx.length ? String(model.fx.length) : ""],
       ["types", "Types", "Manage dropdown catalogs", ""],
       ["security", "Security", "App lock · PIN, Face ID, auto-lock", lockCfg() ? "On" : "Off"],
-      ["reminders", "Reminders", "Snapshot reminder · loan due banner", ""],
+      ["reminders", "Reminders", "Snapshot · loan due · unsaved entries", ""],
       ["guide", "Guide", "How this app and the workbook work", ""]
     ];
     html += '<div class="list-card">';
@@ -2666,6 +2936,9 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     html += '<div class="row"><div class="body"><div class="title">Loan due banner</div><div class="meta">Loans with a payment due in the next 7 days or overdue</div></div>' +
       '<button type="button" class="switch' + (c.loanDue ? " on" : "") + '" role="switch" aria-checked="' + (c.loanDue ? "true" : "false") +
       '" data-act="rem-loandue" data-testid="rem-loandue"><span></span></button></div>';
+    html += '<div class="row"><div class="body"><div class="title">Unsaved entries</div><div class="meta">Remind on Home when pending changes are older than 3 days</div></div>' +
+      '<button type="button" class="switch' + (c.save ? " on" : "") + '" role="switch" aria-checked="' + (c.save ? "true" : "false") +
+      '" data-act="rem-save" data-testid="rem-save"><span></span></button></div>';
     html += "</div>";
     html += '<p class="help-line">These stay on this iPhone. They do not change the workbook or send alerts outside the app.</p></div>';
     return html;
@@ -2812,9 +3085,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 
 
   function renderHistory(model, comp) {
-    const dated = model.history.filter(function (r) { return r.dateISO && (isNum(r.assets) || isNum(r.nw)); });
-    let html = backMore() + titleRow("History") + "</div><div id=\"views\" class=\"view\">";
-    if (dated.length >= 2) html += '<div class="card">' + sparkline(dated) + "</div>";
+    let html = backMore() + titleRow("History") + '</div><div id="views" class="view" data-testid="screen-history">';
+    html += renderNwChart(model, { clickable: false, gid: "nwGradHist" });
     if (!model.history.length) html += emptyState("No snapshots yet", "Save a dated snapshot to see your net-worth trend.", "add-hist", "Add a snapshot");
     else {
       html += '<div class="list-card">';
@@ -2846,69 +3118,197 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     const dt = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
     return dt.toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
   }
-  function trendSvg(vals, gid) {
-    const w = 320, h = 140, padX = 6, padY = 16;
+  function trendSvg(vals, gid, tips) {
+    const w = 320, h = 140, padX = 8, padY = 16;
     if (!vals.length) return "";
     const min0 = Math.min.apply(null, vals), max0 = Math.max.apply(null, vals);
     const span = max0 - min0;
     const min = span === 0 ? min0 - 1 : min0 - span * 0.08;
     const max = span === 0 ? max0 + 1 : max0 + span * 0.08;
     const coords = vals.map(function (v, i) {
-      const x = padX + (i * (w - 2 * padX) / Math.max(1, vals.length - 1));
+      const x = vals.length === 1 ? w / 2 : padX + (i * (w - 2 * padX) / Math.max(1, vals.length - 1));
       const y = padY + (1 - (v - min) / (max - min)) * (h - 2 * padY);
       return { x: x, y: y };
     });
-    const line = coords.map(function (pt, i) {
-      return (i ? "L" : "M") + pt.x.toFixed(2) + " " + pt.y.toFixed(2);
-    }).join(" ");
-    const last = coords[coords.length - 1];
-    const area = line + " L" + last.x.toFixed(2) + " " + (h - 2) + " L" + coords[0].x.toFixed(2) + " " + (h - 2) + " Z";
+    let line = "", area = "", dots = "";
+    if (vals.length === 1) {
+      const pt = coords[0];
+      dots = '<circle class="nw-pt" data-testid="nw-chart-point" data-tip="' + escapeHtml((tips && tips[0]) || money(vals[0])) +
+        '" cx="' + pt.x.toFixed(2) + '" cy="' + pt.y.toFixed(2) + '" r="5" fill="var(--chart-stroke)" stroke="var(--bg-elev)" stroke-width="2"><title>' +
+        escapeHtml((tips && tips[0]) || money(vals[0])) + "</title></circle>";
+    } else {
+      line = coords.map(function (pt, i) {
+        return (i ? "L" : "M") + pt.x.toFixed(2) + " " + pt.y.toFixed(2);
+      }).join(" ");
+      const last = coords[coords.length - 1];
+      area = line + " L" + last.x.toFixed(2) + " " + (h - 2) + " L" + coords[0].x.toFixed(2) + " " + (h - 2) + " Z";
+      dots = coords.map(function (pt, i) {
+        const tip = (tips && tips[i]) || money(vals[i]);
+        const r = i === coords.length - 1 ? 4 : 3;
+        return '<circle class="nw-pt" data-testid="nw-chart-point" data-tip="' + escapeHtml(tip) +
+          '" cx="' + pt.x.toFixed(2) + '" cy="' + pt.y.toFixed(2) + '" r="' + r + '" fill="var(--chart-stroke)" stroke="var(--bg-elev)" stroke-width="2"><title>' +
+          escapeHtml(tip) + "</title></circle>";
+      }).join("");
+    }
     let grid = "";
     for (let i = 1; i <= 3; i++) {
       const y = (padY + i * (h - 2 * padY) / 4).toFixed(1);
       grid += '<line x1="' + padX + '" x2="' + (w - padX) + '" y1="' + y + '" y2="' + y + '" stroke="var(--sep)" stroke-width="1"/>';
     }
-    return '<svg class="trend chart" viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="none" aria-hidden="true">' +
+    return '<svg class="trend chart" viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="none" role="img" aria-label="Net worth trend">' +
       '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
       '<stop offset="0%" stop-color="var(--chart-stroke)" stop-opacity="0.34"/>' +
       '<stop offset="100%" stop-color="var(--chart-stroke)" stop-opacity="0"/>' +
       "</linearGradient></defs>" + grid +
-      '<path d="' + area + '" fill="url(#' + gid + ')"/>' +
-      '<path d="' + line + '" fill="none" stroke="var(--chart-stroke)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' +
-      '<circle cx="' + last.x.toFixed(2) + '" cy="' + last.y.toFixed(2) + '" r="4" fill="var(--chart-stroke)" stroke="var(--bg-elev)" stroke-width="2"/>' +
-      "</svg>";
+      (area ? '<path d="' + area + '" fill="url(#' + gid + ')"/>' : "") +
+      (line ? '<path d="' + line + '" fill="none" stroke="var(--chart-stroke)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' : "") +
+      dots + "</svg>";
   }
-  function renderNwChart(model) {
+  function chartYLabels(vals) {
+    if (!vals.length) return "";
+    const min0 = Math.min.apply(null, vals), max0 = Math.max.apply(null, vals);
+    const mid = (min0 + max0) / 2;
+    return '<div class="chart-ylabels" data-testid="nw-chart-yaxis">' +
+      '<span data-testid="nw-chart-ymax">' + escapeHtml(money(max0)) + "</span>" +
+      '<span data-testid="nw-chart-ymid">' + escapeHtml(money(mid)) + "</span>" +
+      '<span data-testid="nw-chart-ymin">' + escapeHtml(money(min0)) + "</span></div>";
+  }
+  function chartTips(pts, vals) {
+    return pts.map(function (p, i) {
+      return fmtChartDate(p.dateISO) + " · " + money(vals[i]);
+    });
+  }
+  function renderNwChart(model, opts) {
+    opts = opts || {};
+    const clickable = opts.clickable !== false;
+    const gid = opts.gid || "nwGradHome";
+    const open = clickable ? '<button type="button" class="nw-chart' : '<div class="nw-chart';
+    const close = clickable ? "</button>" : "</div>";
+    const act = clickable ? ' data-act="goto-history"' : "";
     const pts = historyPoints(model);
-    if (pts.length < 2) {
-      return '<button type="button" class="nw-chart" data-act="goto-history" data-testid="nw-chart">' +
+    if (!pts.length) {
+      return open + '" ' + act + ' data-testid="nw-chart">' +
         '<div class="chart-kicker">Net worth trend</div>' +
         '<div class="chart-empty" data-testid="nw-chart-empty">Add a History snapshot to see your trend</div>' +
-        "</button>";
+        close;
     }
     const vals = pts.map(histNet);
     const last = vals[vals.length - 1];
-    const prev = vals[vals.length - 2];
-    const delta = last - prev;
-    const dir = delta > 0.005 ? "up" : (delta < -0.005 ? "down" : "flat");
-    const pct = isNum(prev) && Number(prev) !== 0 ? (delta / Math.abs(Number(prev)) * 100) : null;
-    const arrow = dir === "up" ? "▲ " : (dir === "down" ? "▼ " : "");
-    const chg = arrow + (delta > 0 ? "+" : "") + money(delta) +
-      (pct != null ? " · " + (pct > 0 ? "+" : "") + pct.toFixed(1) + "%" : "") +
-      " vs " + fmtChartDate(pts[pts.length - 2].dateISO);
-    return '<button type="button" class="nw-chart ' + dir + '" data-act="goto-history" data-testid="nw-chart">' +
-      '<div class="chart-head"><div class="chart-kicker">Net worth trend</div>' +
-      '<div class="chart-latest" data-testid="nw-chart-latest">' + escapeHtml(money(last)) + "</div></div>" +
-      '<div class="chart-change ' + dir + '" data-testid="nw-chart-delta">' + escapeHtml(chg) + "</div>" +
-      trendSvg(vals, "nwGradHome") +
+    const tips = chartTips(pts, vals);
+    let head = '<div class="chart-head"><div class="chart-kicker">Net worth trend (USD)</div>' +
+      '<div class="chart-latest" data-testid="nw-chart-latest">' + escapeHtml(money(last)) + "</div></div>";
+    let chg = "";
+    let dir = "flat";
+    if (vals.length >= 2) {
+      const prev = vals[vals.length - 2];
+      const delta = last - prev;
+      dir = delta > 0.005 ? "up" : (delta < -0.005 ? "down" : "flat");
+      const pct = isNum(prev) && Number(prev) !== 0 ? (delta / Math.abs(Number(prev)) * 100) : null;
+      const arrow = dir === "up" ? "▲ " : (dir === "down" ? "▼ " : "");
+      chg = '<div class="chart-change ' + dir + '" data-testid="nw-chart-delta">' + escapeHtml(
+        arrow + (delta > 0 ? "+" : "") + money(delta) +
+        (pct != null ? " · " + (pct > 0 ? "+" : "") + pct.toFixed(1) + "%" : "") +
+        " vs " + fmtChartDate(pts[pts.length - 2].dateISO)
+      ) + "</div>";
+    } else {
+      chg = '<div class="chart-change flat" data-testid="nw-chart-delta">Add another snapshot to see a trend</div>';
+    }
+    return open + " " + dir + '" ' + act + ' data-testid="nw-chart">' +
+      head + chg +
+      '<div class="chart-plot">' + chartYLabels(vals) + trendSvg(vals, gid, tips) + "</div>" +
       '<div class="chart-axis"><span>' + escapeHtml(fmtChartDate(pts[0].dateISO)) + "</span><span>" +
       escapeHtml(fmtChartDate(pts[pts.length - 1].dateISO)) + "</span></div>" +
-      "</button>";
+      close;
   }
   function sparkline(rows) {
     const pts = rows.slice().sort(function (a, b) { return a.dateISO.localeCompare(b.dateISO); });
     const vals = pts.map(histNet);
-    return trendSvg(vals, "nwGradHist");
+    return trendSvg(vals, "nwGradHist", chartTips(pts, vals));
+  }
+
+  function fmtCurList(byCur) {
+    const curs = Object.keys(byCur || {}).sort();
+    return curs.map(function (c) { return moneyCur(byCur[c], c); }).join(" · ");
+  }
+  function renderInterestYtdCard(model) {
+    const ytd = interestReceivedYtd(model);
+    const year = ytd.year || (todayISO() ? todayISO().slice(0, 4) : "");
+    let body = '<div class="kicker">Interest earned this year</div>';
+    if (!ytd.byCurrency.length) {
+      body += '<div class="value" data-testid="interest-ytd-value">' + escapeHtml(money(0)) + "</div>";
+    } else {
+      body += '<div class="value" data-testid="interest-ytd-value">' +
+        escapeHtml(ytd.usdComplete ? money(ytd.usdTotal) : "—") +
+        (ytd.usdComplete ? " USD" : "") + "</div>";
+      if (ytd.byCurrency.length) {
+        body += '<div class="split-lines" data-testid="interest-ytd-currencies">';
+        ytd.byCurrency.forEach(function (r) {
+          body += '<div class="split-line"><span>' + escapeHtml(r.currency) + "</span><span>" +
+            escapeHtml(moneyCur(r.native, r.currency)) +
+            (r.currency !== "USD" && r.usd != null ? " · " + escapeHtml(money(r.usd)) + " USD" : "") +
+            "</span></div>";
+        });
+        body += "</div>";
+      }
+      if (!ytd.usdComplete && ytd.missingFx.length) {
+        body += '<div class="meta">No FX rate for ' + escapeHtml(ytd.missingFx.join(", ")) + ", so a USD total is not shown.</div>";
+      }
+    }
+    body += '<p class="help-line" data-testid="interest-ytd-note">Counts the interest portion of loan receipts applied in ' +
+      escapeHtml(String(year)) + ", using the same interest-first schedule as the workbook. It does not include unpaid interest still owing, or Open (no schedule) loans. Read-only.</p>";
+    return '<div class="interest-card" data-testid="interest-ytd-card">' + body + "</div>";
+  }
+  function renderSplitBuckets(title, buckets, testid) {
+    if (!buckets || !buckets.length) return "";
+    let html = '<div class="section-label">' + escapeHtml(title) + '</div><div class="list-card" data-testid="' + testid + '">';
+    buckets.forEach(function (b) {
+      const native = fmtCurList(b.byCur);
+      const usd = b.usdOk ? money(b.usd) : "—";
+      html += '<div class="row static"><div class="body"><div class="title">' + escapeHtml(b.name) +
+        '</div><div class="meta">' + escapeHtml(native) + '</div></div><div class="right">' + escapeHtml(usd) + "</div></div>";
+    });
+    html += "</div>";
+    return html;
+  }
+  function renderCountryGroup(g) {
+    let html = '<div class="split-group" data-testid="country-group-' + escapeHtml(g.country.toLowerCase()) + '">';
+    html += '<div class="section-label">' + escapeHtml(g.country) + "</div>";
+    html += '<div class="hero-lite" data-testid="country-total-' + escapeHtml(g.country.toLowerCase()) + '"><div class="kicker">Net in ' +
+      escapeHtml(g.country) + ' (USD)</div><div class="value">' + escapeHtml(g.usdOk ? money(g.usdTotal) : "—") + "</div>";
+    const native = fmtCurList(g.nativeByCur);
+    if (native) html += '<div class="meta">Subtotal (native) ' + escapeHtml(native) + "</div>";
+    html += "</div>";
+    html += renderSplitBuckets("Holdings", g.holdings, "country-holdings-" + g.country.toLowerCase());
+    html += renderSplitBuckets("Loans & receivables", g.loans, "country-loans-" + g.country.toLowerCase());
+    html += renderSplitBuckets("Debts", g.debts, "country-debts-" + g.country.toLowerCase());
+    html += "</div>";
+    return html;
+  }
+  function renderCountrySplitCard(model, comp) {
+    const split = countrySplit(model, comp);
+    let html = '<button type="button" class="split-card" data-act="more" data-screen="countries" data-testid="country-split-card">';
+    html += '<div class="kicker">USA &amp; India</div>';
+    if (!split.groups.length) {
+      html += '<div class="meta">No holdings, loans, or debts to group yet.</div>';
+    } else {
+      html += '<div class="split-lines">';
+      split.groups.forEach(function (g) {
+        html += '<div class="split-line"><span>' + escapeHtml(g.country) + "</span><span>" +
+          escapeHtml(g.usdOk ? money(g.usdTotal) : "—") + "</span></div>";
+      });
+      html += "</div>";
+    }
+    html += "</button>";
+    return html;
+  }
+  function renderCountrySplit(model, comp) {
+    const split = countrySplit(model, comp);
+    let html = backMore() + titleRow("USA & India") + '</div><div id="views" class="view" data-testid="screen-countries">';
+    html += '<p class="help-line" style="text-align:left">Groups holdings, loans and debts by a Country column when the workbook already has one, otherwise by currency (USD → USA, INR → India). Anything else is Unassigned. Safer is Bank and Cash; Growth is Investments, Crypto, and property equity. Other types stay under their existing category. Amounts are app-only and do not change the workbook.</p>';
+    if (!split.groups.length) html += emptyState("Nothing to split yet", "Add an account, loan, or debt to see a country breakdown.", "", "");
+    else split.groups.forEach(function (g) { html += renderCountryGroup(g); });
+    html += "</div>";
+    return html;
   }
 
   function renderFx(model) {
@@ -3779,8 +4179,10 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         case "goto-history": state.view = "more"; state.moreScreen = "history"; render(); window.scrollTo(0, 0); break;
         case "take-snapshot": openGeneric("history", null); break;
         case "snapshot-later": dismissSnapshotLater(todayISO()); render(); break;
+        case "save-later": dismissSaveLater(todayISO()); render(); break;
         case "rem-snapshot": { const c = remindCfg(); c.snapshot = !c.snapshot; saveRemindCfg(c); render(); break; }
         case "rem-loandue": { const c = remindCfg(); c.loanDue = !c.loanDue; saveRemindCfg(c); render(); break; }
+        case "rem-save": { const c = remindCfg(); c.save = !c.save; saveRemindCfg(c); render(); break; }
         case "show-more": {
           const key = t.getAttribute("data-key") || "";
           state.listShown = state.listShown || {};
@@ -4332,6 +4734,9 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     saveExcel: saveExcel,
     todayISO: todayISO, setTodayISO: setTodayISO,
     loanDueItems: loanDueItems, shouldShowSnapshot: shouldShowSnapshot, hasMonthSnapshot: hasMonthSnapshot,
+    shouldShowSaveReminder: shouldShowSaveReminder, pendingAgeDays: pendingAgeDays, oldestPendingAt: oldestPendingAt,
+    interestReceivedYtd: interestReceivedYtd, countrySplit: countrySplit, inferCountry: inferCountry,
+    yearOfMonthIdx: yearOfMonthIdx, historyPoints: historyPoints,
     remindCfg: remindCfg, addMonthsISO: addMonthsISO,
     money: money, moneyCur: moneyCur,
     hide: { isOn: function () { return hideAmounts; }, set: saveHideAmounts, hideOnOpen: function () { return hideOnOpen; }, setHideOnOpen: saveHideOnOpen },
