@@ -133,6 +133,25 @@ a { color: var(--blue); }
   font-weight: 800;
   color: var(--label);
 }
+.app-header .title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0 0;
+}
+.app-header .title-row h1 { margin: 0; flex: 1; min-width: 0; }
+.icon-btn.hide-toggle {
+  flex: none;
+  width: 40px; height: 40px; padding: 0;
+  border-radius: 20px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--label);
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
+}
+.icon-btn.hide-toggle:active { background: var(--fill); }
+.icon-btn.hide-toggle.on { color: var(--secondary); }
 .app-header .actions { display: flex; gap: 8px; align-items: center; }
 .pill {
   display: inline-flex; align-items: center; gap: 6px;
@@ -804,8 +823,40 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     const p = iso.split("-").map(Number);
     return p[0] * 12 + p[1];
   }
-  function money(n) {
+  const HIDE_KEY = "pf-hide-amounts";
+  const HIDE_ON_OPEN_KEY = "pf-hide-on-open";
+  let hideAmounts = false;
+  let hideOnOpen = false;
+  function loadHidePrefs() {
+    try {
+      hideOnOpen = localStorage.getItem(HIDE_ON_OPEN_KEY) === "1";
+      hideAmounts = hideOnOpen ? true : localStorage.getItem(HIDE_KEY) === "1";
+    } catch (e) { hideOnOpen = false; hideAmounts = false; }
+  }
+  function saveHideAmounts(on) {
+    hideAmounts = !!on;
+    try { localStorage.setItem(HIDE_KEY, hideAmounts ? "1" : "0"); } catch (e) {}
+  }
+  function saveHideOnOpen(on) {
+    hideOnOpen = !!on;
+    try { localStorage.setItem(HIDE_ON_OPEN_KEY, hideOnOpen ? "1" : "0"); } catch (e) {}
+    if (hideOnOpen) saveHideAmounts(true);
+  }
+  function applyHideOnOpen() { if (hideOnOpen) saveHideAmounts(true); }
+  function currencySymbol(code) {
+    const c = curCode(code);
+    if (c === "USD") return "$";
+    try {
+      const part = new Intl.NumberFormat("en-US", { style: "currency", currency: c, currencyDisplay: "narrowSymbol" }).formatToParts(1).find(function (p) { return p.type === "currency"; });
+      return (part && part.value) ? part.value : c;
+    } catch (e) { return c; }
+  }
+  function maskMoney(n, code) {
+    return (Number(n) < 0 ? "-" : "") + currencySymbol(code) + "••••";
+  }
+  function money(n, plain) {
     if (n == null || n === "" || Number.isNaN(Number(n))) return "—";
+    if (!plain && hideAmounts) return maskMoney(n, "USD");
     const v = Number(n);
     const abs = Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     return (v < 0 ? "-$" : "$") + abs;
@@ -840,6 +891,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     share: '<path d="M12 4v10"/><path d="M8 8l4-4 4 4"/><path d="M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/>',
     undo: '<path d="M9 7H5V3"/><path d="M5 7a7 7 0 1 1 2 10"/>',
     file: '<path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    "eye-off": '<path d="M2 12s3.5-7 10-7c2.2 0 4.1.6 5.6 1.5"/><path d="M21.1 8.9C21.7 9.8 22 10.5 22 12c0 0-3.5 7-10 7-2.2 0-4.1-.6-5.6-1.5"/><path d="M9 9.3A3 3 0 0 0 12 15a3 3 0 0 0 3-3 3 3 0 0 0-.5-1.7"/><path d="M3 3l18 18"/>',
   };
   function svg(name, sz) {
     return '<svg width="' + (sz || 24) + '" height="' + (sz || 24) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (ICO[name] || "") + "</svg>";
@@ -1474,10 +1527,11 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     const c = String(code == null ? "" : code).trim().toUpperCase();
     return c || "USD";
   }
-  function moneyCur(n, code) {
+  function moneyCur(n, code, plain) {
     if (n == null || n === "" || Number.isNaN(Number(n))) return "—";
     const c = curCode(code);
-    if (c === "USD") return money(n);
+    if (!plain && hideAmounts) return maskMoney(n, c);
+    if (c === "USD") return money(n, true);
     try {
       const t = new Intl.NumberFormat("en-US", { style: "currency", currency: c, currencyDisplay: "narrowSymbol", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(n));
       return t.indexOf(c) >= 0 ? t.replace(/\u00a0/g, " ") : t + " " + c;
@@ -2170,10 +2224,19 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       svg("share", 16) + " Save Excel" +
       (pending ? ' <span class="dot-badge">' + pending + "</span>" : "") + "</button></div>";
   }
+  function hideToggleBtn() {
+    const on = hideAmounts;
+    const label = on ? "Show amounts" : "Hide amounts";
+    return '<button type="button" class="icon-btn hide-toggle' + (on ? " on" : "") + '" data-act="toggle-hide" data-testid="hide-amounts" aria-pressed="' + (on ? "true" : "false") + '" aria-label="' + label + '" title="' + label + '">' +
+      svg(on ? "eye-off" : "eye", 22) + "</button>";
+  }
+  function titleRow(title) {
+    return '<div class="title-row"><h1>' + escapeHtml(title) + "</h1>" + hideToggleBtn() + "</div>";
+  }
   function headerBar(title, subtitle) {
     return '<div class="app-header"><div class="top-row"><span class="file-meta">' +
       escapeHtml(subtitle || "") + "</span>" + headerActions() +
-      "</div><h1>" + escapeHtml(title) + "</h1></div>";
+      "</div>" + titleRow(title) + "</div>";
   }
   function firstRunHint(opened) {
     if (state.hintDismissed) return "";
@@ -2595,7 +2658,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 
   function renderReminders() {
     const c = remindCfg();
-    let html = backMore() + '<h1>Reminders</h1></div><div id="views" class="view" data-testid="screen-reminders">';
+    let html = backMore() + titleRow("Reminders") + '</div><div id="views" class="view" data-testid="screen-reminders">';
     html += '<div class="list-card">';
     html += '<div class="row"><div class="body"><div class="title">Monthly snapshot</div><div class="meta">Prompt on Home when this month has no History snapshot</div></div>' +
       '<button type="button" class="switch' + (c.snapshot ? " on" : "") + '" role="switch" aria-checked="' + (c.snapshot ? "true" : "false") +
@@ -2609,7 +2672,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
   }
 
   function renderDebts(model, comp) {
-    let html = backMore() + "<h1>Debts</h1></div><div id=\"views\" class=\"view\">";
+    let html = backMore() + titleRow("Debts") + "</div><div id=\"views\" class=\"view\">";
     const q = lq("debts").trim().toLowerCase();
     const sort = ls("debts", "amount-desc");
     let rows = model.debts.slice();
@@ -2652,7 +2715,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 
 
   function renderCashflow(model, comp) {
-    let html = backMore() + "<h1>Cashflow</h1></div><div id=\"views\" class=\"view\">";
+    let html = backMore() + titleRow("Cashflow") + "</div><div id=\"views\" class=\"view\">";
     html += '<div class="stat-row"><div class="stat"><div class="k">Income (USD/yr)</div><div class="v ' + moneyClass(comp.incomeYr) + '">' + money(comp.incomeYr) + "</div></div>";
     html += '<div class="stat"><div class="k">Expenses (USD/yr)</div><div class="v ' + moneyClass(comp.expYr, true) + '">' + money(comp.expYr) + "</div></div></div>";
     html += '<div class="stat" style="margin-bottom:12px"><div class="k">Open bills</div><div class="meta">Net plan ' + money(comp.incomeYr - comp.expYr) + '</div><div class="v ' + moneyClass(comp.openBills, true) + '">' + money(comp.openBills) + "</div></div>";
@@ -2687,7 +2750,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 
 
   function renderInsurance(model) {
-    let html = backMore() + "<h1>Insurance</h1></div><div id=\"views\" class=\"view\">";
+    let html = backMore() + titleRow("Insurance") + "</div><div id=\"views\" class=\"view\">";
     const q = lq("insurance").trim().toLowerCase();
     let rows = model.insurance.slice();
     if (q) rows = rows.filter(function (r) {
@@ -2717,7 +2780,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 
 
   function renderBusiness(model) {
-    let html = backMore() + "<h1>Business</h1></div><div id=\"views\" class=\"view\">";
+    let html = backMore() + titleRow("Business") + "</div><div id=\"views\" class=\"view\">";
     html += '<p class="help-line" style="text-align:left">Identification numbers are not shown in this app.</p>';
     const q = lq("business").trim().toLowerCase();
     let rows = model.business.slice();
@@ -2750,7 +2813,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 
   function renderHistory(model, comp) {
     const dated = model.history.filter(function (r) { return r.dateISO && (isNum(r.assets) || isNum(r.nw)); });
-    let html = backMore() + "<h1>History</h1></div><div id=\"views\" class=\"view\">";
+    let html = backMore() + titleRow("History") + "</div><div id=\"views\" class=\"view\">";
     if (dated.length >= 2) html += '<div class="card">' + sparkline(dated) + "</div>";
     if (!model.history.length) html += emptyState("No snapshots yet", "Save a dated snapshot to see your net-worth trend.", "add-hist", "Add a snapshot");
     else {
@@ -2849,7 +2912,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
   }
 
   function renderFx(model) {
-    let html = backMore() + "<h1>FX</h1></div><div id=\"views\" class=\"view\">";
+    let html = backMore() + titleRow("FX") + "</div><div id=\"views\" class=\"view\">";
     html += '<p class="help-line" style="text-align:left">Currencies & FX · base / reporting currency USD. Every amount (loans too) converts to USD with the Effective rate used, the same as the FX sheet. Tap a currency to change its rate.</p>';
     html += '<div class="list-card">';
     model.fx.forEach(function (r) {
@@ -2867,7 +2930,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
   }
 
   function renderTypes(model) {
-    let html = backMore() + "<h1>Types</h1></div><div id=\"views\" class=\"view\">";
+    let html = backMore() + titleRow("Types") + "</div><div id=\"views\" class=\"view\">";
     html += '<p class="help-line" style="text-align:left">These lists feed the dropdowns, exactly like the Types sheet in Excel.</p>';
     (model.typeCols || []).forEach(function (tc) {
       html += '<div class="section-label">' + escapeHtml(tc.label) + " · " + tc.items.length + ' <button class="pill ghost" data-act="add-type" data-list="' + tc.col + '">Add</button></div>';
@@ -2882,7 +2945,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
   }
 
   function renderGuide(model) {
-    let html = backMore() + "<h1>Guide</h1></div><div id=\"views\" class=\"view guide\">";
+    let html = backMore() + titleRow("Guide") + "</div><div id=\"views\" class=\"view guide\">";
     html += "<div class=\"card\"><ol>" +
       "<li>Open Excel file, add entries, Save Excel, then Replace the file in Files.</li>" +
       "<li>Use the + button to add a payment, balance, loan, or other item. Changes stay on this phone until you save.</li>" +
@@ -3025,7 +3088,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       const row = fxRow(model, code);
       if (!row && code !== "USD") txt = code + " is not on the FX sheet — Excel counts it 1:1 as USD.";
       else if (!Number.isFinite(rate)) txt = "No rate for " + code + " on the FX sheet yet — Excel totals show an error until you add one (More → Currencies).";
-      else txt = "1 " + code + " = " + Number(rate).toPrecision(6) + " USD" + (amt != null && !Number.isNaN(amt) ? " · " + moneyCur(amt, code) + " ≈ " + money(amt * rate) : "");
+      else txt = "1 " + code + " = " + Number(rate).toPrecision(6) + " USD" + (amt != null && !Number.isNaN(amt) ? " · " + moneyCur(amt, code, true) + " ≈ " + money(amt * rate, true) : "");
     }
     const fxMode = (model.loanMode || "usd") === "fx";
     if (st.kind === "loan" && !fxMode && code !== "USD") txt = "This workbook's Loans sheet is the older USD-only version. With " + code + " this loan shows “Terms needed: USD only” and Home waits — exactly like that Excel file.";
@@ -3036,7 +3099,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       const lc = ln ? curCode(ln.currency) : "";
       if (ln && !ciEq(cur, ln.currency)) txt = "Must match the loan's currency (" + lc + "), or Excel shows “Currency mismatch”.";
       else if (!fxMode && code !== "USD") txt = "This workbook's Loans sheet is the older USD-only version. " + code + " shows “USD receipt required” — exactly like that Excel file.";
-      else if (ln && fxMode && lc !== "USD" && amt != null && !Number.isNaN(amt) && Number.isFinite(rate)) txt = moneyCur(amt, lc) + " ≈ " + money(amt * fxLoanRate(model, lc)) + " (1 " + lc + " = " + Number(fxLoanRate(model, lc)).toPrecision(6) + " USD)";
+      else if (ln && fxMode && lc !== "USD" && amt != null && !Number.isNaN(amt) && Number.isFinite(rate)) txt = moneyCur(amt, lc, true) + " ≈ " + money(amt * fxLoanRate(model, lc), true) + " (1 " + lc + " = " + Number(fxLoanRate(model, lc)).toPrecision(6) + " USD)";
       else if (code === "USD") txt = "";
     }
     if (st.kind === "loan" && fxMode && cur && code !== "USD") {
@@ -3174,7 +3237,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       const change = state.sheet.row
         ? { entity: "receipt", row: row, sheet: sheet, loanId: f.loanId, dateISO: f.date, amount: amt, currency: f.currency || "", notes: f.notes }
         : { entity: "receipt", action: "add", row: row, sheet: sheet, loanId: f.loanId, dateISO: f.date, amount: amt, currency: f.currency || "", notes: f.notes };
-      pushOp((state.sheet.row ? "Updated receipt " : "Receipt ") + moneyCur(amt, f.currency) + " · " + f.loanId + " (row " + row + ")", [change], writes);
+      pushOp((state.sheet.row ? "Updated receipt " : "Receipt ") + moneyCur(amt, f.currency, true) + " · " + f.loanId + " (row " + row + ")", [change], writes);
     } catch (e) { showErrors(form, { amount: e.message }); }
   }
 
@@ -3733,6 +3796,10 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
           break;
         }
         case "more": state.moreScreen = t.getAttribute("data-screen") || "menu"; render(); window.scrollTo(0, 0); break;
+        case "toggle-hide":
+          saveHideAmounts(!hideAmounts);
+          render();
+          break;
         case "theme": {
           state.theme = state.theme === "auto" ? "dark" : state.theme === "dark" ? "light" : "auto";
           localStorage.setItem("pf-theme", state.theme);
@@ -4083,7 +4150,9 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     closeFlow();
     setLockedClass(false);
     document.documentElement.classList.remove("pf-cover");
-    if (lock.needRender) { lock.needRender = false; render(); }
+    if (lock.needRender) lock.needRender = false;
+    applyHideOnOpen();
+    render();
   }
   async function forgotPin() {
     const ok = confirm("Reset the app lock?\n\nThis removes your PIN and Face ID and clears the app's saved data on this iPhone, including any changes you haven't saved to Excel yet.\n\nYour Excel workbook in Files is not touched. Open it again from Files to restore your numbers.");
@@ -4174,7 +4243,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
   /* ---------- Security screen (More › Security) ---------- */
   function renderSecurity() {
     const c = lockCfg();
-    let html = backMore() + '<h1>Security</h1></div><div id="views" class="view" data-testid="screen-security">';
+    let html = backMore() + titleRow("Security") + '</div><div id="views" class="view" data-testid="screen-security">';
     html += '<div class="section-label">App lock</div><div class="list-card">';
     if (!c) {
       if (cryptoOk()) {
@@ -4204,6 +4273,10 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       html += '<p class="help-line">Your PIN is kept only on this iPhone as a one-way scrambled code, never as the digits, and is never sent anywhere. Face ID is checked by iOS; your face data never leaves the phone.</p>';
       if (!lock.bioAvail) html += '<p class="help-line">Face ID isn\'t available here. On iPhone it works when Portfolio is opened from the Home Screen icon (iOS 16 or later).</p>';
     }
+    html += '<div class="section-label">Privacy</div><div class="list-card">';
+    html += '<div class="row"><div class="body"><div class="title">Hide amounts when app opens</div><div class="meta">Figures start hidden until you tap the eye in the header</div></div>' +
+      '<button type="button" class="switch' + (hideOnOpen ? " on" : "") + '" role="switch" aria-checked="' + (hideOnOpen ? "true" : "false") + '" data-act="sec-hide-on-open" data-testid="sec-hide-on-open"><span></span></button></div>';
+    html += "</div>";
     html += "</div>";
     return html;
   }
@@ -4213,6 +4286,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       case "sec-change": if (lockCfg()) openFlow("change"); return true;
       case "sec-off": if (lockCfg()) openFlow("off"); return true;
       case "sec-lock": lockNow(); return true;
+      case "sec-hide-on-open": saveHideOnOpen(!hideOnOpen); render(); return true;
       case "sec-bio": {
         const c = lockCfg(); if (!c) return true;
         if (c.bio) { c.bio = null; saveLockCfg(c); toast("Face ID unlock is off"); render(); return true; }
@@ -4233,6 +4307,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
   }
   async function boot() {
     applyTheme();
+    loadHidePrefs();
     try {
       const ab = await idbGet("file");
       if (ab) {
@@ -4258,6 +4333,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     todayISO: todayISO, setTodayISO: setTodayISO,
     loanDueItems: loanDueItems, shouldShowSnapshot: shouldShowSnapshot, hasMonthSnapshot: hasMonthSnapshot,
     remindCfg: remindCfg, addMonthsISO: addMonthsISO,
+    money: money, moneyCur: moneyCur,
+    hide: { isOn: function () { return hideAmounts; }, set: saveHideAmounts, hideOnOpen: function () { return hideOnOpen; }, setHideOnOpen: saveHideOnOpen },
     lock: { cfg: lockCfg, lockNow: lockNow, isLocked: function () { return lock.locked; }, bioAvail: function () { return lock.bioAvail; } }
   };
   document.addEventListener("DOMContentLoaded", boot);
