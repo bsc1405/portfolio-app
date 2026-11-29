@@ -389,13 +389,44 @@ a { color: var(--blue); }
   padding-bottom: var(--safe-bot);
 }
 #sheet.on { transform: translateY(0); }
-.sheet-handle { width: 36px; height: 5px; border-radius: 99px; background: var(--fill-strong); margin: 8px auto 0; }
+.sheet-handle {
+  width: 36px; height: 5px; border-radius: 99px; background: var(--fill-strong);
+  margin: 8px auto 0; position: relative; flex: none; touch-action: none;
+}
+.sheet-handle::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: 100vw; max-width: 560px; height: 36px;
+}
 .sheet-head {
   display: flex; align-items: center; justify-content: space-between;
   padding: 10px 16px 12px;
+  touch-action: none;
 }
+.sheet-head button, .sheet-head a { touch-action: manipulation; }
 .sheet-head h2 { margin: 0; font-size: 18px; font-weight: 700; }
 .sheet-body { overflow: auto; padding: 0 16px 16px; -webkit-overflow-scrolling: touch; }
+#sheet.dragging { transition: none !important; }
+#sheet.dragging .sheet-body { overflow: hidden; overscroll-behavior: none; }
+
+#sheet-confirm {
+  position: fixed; inset: 0; z-index: 80;
+  display: none; align-items: center; justify-content: center;
+  background: rgba(0,0,0,0.36);
+  padding: 24px;
+}
+#sheet-confirm.on { display: flex; }
+.sheet-confirm-card {
+  width: min(300px, 100%);
+  background: var(--sheet-bg);
+  color: var(--label);
+  border-radius: 16px;
+  padding: 22px 16px 16px;
+  text-align: center;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.25);
+}
+.sheet-confirm-card h3 { margin: 0 0 16px; font-size: 17px; font-weight: 700; }
+.sheet-confirm-card .sheet-actions { margin: 0; }
 .field { margin: 0 0 12px; }
 .field label { display: block; font-size: 12px; font-weight: 600; color: var(--secondary); margin: 0 0 6px; }
 .field input, .field select, .field textarea {
@@ -2486,18 +2517,292 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     else root.setAttribute("data-theme", state.theme);
   }
 
+  let sheetFormSnap = null;
+  let sheetDrag = null;
+  let sheetGesturesBound = false;
+  let suppressOverlayClick = false;
+
+  function formSnapshot(form) {
+    if (!form) return null;
+    const parts = [];
+    form.querySelectorAll("input, select, textarea").forEach(function (el) {
+      if (!el.name) return;
+      const v = el.type === "checkbox" || el.type === "radio" ? (el.checked ? "1" : "0") : String(el.value);
+      parts.push(el.name + "=" + v);
+    });
+    return parts.join("\n");
+  }
+  function sheetIsDirty() {
+    const form = $("#sheet form");
+    if (!form || sheetFormSnap == null) return false;
+    return formSnapshot(form) !== sheetFormSnap;
+  }
+  function sheetIsCentered() {
+    return window.matchMedia("(min-width: 700px)").matches;
+  }
+  function sheetIsOpen() {
+    const sh = $("#sheet");
+    return !!(sh && sh.classList.contains("on"));
+  }
+  function clearSheetDragStyles() {
+    const sh = $("#sheet");
+    const ov = $("#overlay");
+    if (sh) {
+      sh.classList.remove("dragging");
+      sh.style.transform = "";
+      sh.style.transition = "";
+      sh.style.opacity = "";
+    }
+    if (ov) ov.style.opacity = "";
+  }
+  function applySheetDrag(dy) {
+    const sh = $("#sheet");
+    const ov = $("#overlay");
+    if (!sh) return;
+    const y = Math.max(0, dy);
+    sh.classList.add("dragging");
+    if (sheetIsCentered()) sh.style.transform = "translate(-50%, calc(-50% + " + y + "px)) scale(1)";
+    else sh.style.transform = "translateY(" + y + "px)";
+    if (ov) {
+      const h = Math.max(1, sh.getBoundingClientRect().height);
+      ov.style.opacity = String(Math.max(0.08, 1 - y / h));
+    }
+  }
+  function restSheetTransform() {
+    return sheetIsCentered() ? "translate(-50%, -50%) scale(1)" : "translateY(0)";
+  }
+  function offSheetTransform() {
+    return sheetIsCentered() ? "translate(-50%, 70%) scale(0.96)" : "translateY(110%)";
+  }
+  function snapSheetBack() {
+    const sh = $("#sheet");
+    if (!sh) return;
+    sh.classList.remove("dragging");
+    sh.style.transition = "transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.32s";
+    sh.style.transform = restSheetTransform();
+    sh.style.opacity = "1";
+    const ov = $("#overlay");
+    if (ov) {
+      ov.style.transition = "opacity 0.25s";
+      ov.style.opacity = "1";
+    }
+    const done = function () {
+      sh.removeEventListener("transitionend", done);
+      if (!sh.classList.contains("dragging")) {
+        sh.style.transition = "";
+        sh.style.transform = "";
+        sh.style.opacity = "";
+      }
+      if (ov) ov.style.transition = "";
+      if (ov && !sh.classList.contains("dragging")) ov.style.opacity = "";
+    };
+    sh.addEventListener("transitionend", done);
+    setTimeout(done, 400);
+  }
+  function animateSheetClosed() {
+    const sh = $("#sheet");
+    if (!sh) { closeSheet(); return; }
+    sh.classList.remove("dragging");
+    sh.style.transition = "transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.28s";
+    sh.style.transform = offSheetTransform();
+    if (sheetIsCentered()) sh.style.opacity = "0";
+    const ov = $("#overlay");
+    if (ov) {
+      ov.style.transition = "opacity 0.28s";
+      ov.style.opacity = "0";
+    }
+    setTimeout(function () { closeSheet(); }, 280);
+  }
+  function discardEl() {
+    let el = document.getElementById("sheet-confirm");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "sheet-confirm";
+      el.innerHTML = '<div class="sheet-confirm-card" role="dialog" aria-modal="true" aria-label="Discard changes?" data-testid="discard-changes">' +
+        "<h3>Discard changes?</h3>" +
+        '<div class="sheet-actions">' +
+        '<button type="button" class="btn secondary" data-testid="discard-keep">Keep editing</button>' +
+        '<button type="button" class="btn danger" data-testid="discard-yes">Discard</button>' +
+        "</div></div>";
+      document.body.appendChild(el);
+      el.addEventListener("click", function (ev) {
+        const btn = ev.target.closest("[data-testid]");
+        const id = btn && btn.getAttribute("data-testid");
+        if (id === "discard-yes") { hideDiscard(); closeSheet(); }
+        else if (id === "discard-keep" || ev.target === el) hideDiscard();
+      });
+    }
+    return el;
+  }
+  function discardOpen() {
+    const el = document.getElementById("sheet-confirm");
+    return !!(el && el.classList.contains("on"));
+  }
+  function showDiscard() {
+    const el = discardEl();
+    el.classList.add("on");
+  }
+  function hideDiscard() {
+    const el = document.getElementById("sheet-confirm");
+    if (el) el.classList.remove("on");
+  }
+  function requestCloseSheet(opts) {
+    opts = opts || {};
+    if (discardOpen()) return false;
+    if (sheetIsDirty()) {
+      if (opts.fromDrag) snapSheetBack();
+      showDiscard();
+      return false;
+    }
+    if (opts.fromDrag) animateSheetClosed();
+    else closeSheet();
+    return true;
+  }
+
+  function evPoint(ev) {
+    if (ev.changedTouches && ev.changedTouches.length) {
+      const t = ev.changedTouches[0];
+      return { x: t.clientX, y: t.clientY, id: t.identifier };
+    }
+    if (ev.touches && ev.touches.length) {
+      const t = ev.touches[0];
+      return { x: t.clientX, y: t.clientY, id: t.identifier };
+    }
+    return { x: ev.clientX, y: ev.clientY, id: ev.pointerId != null ? ev.pointerId : 1 };
+  }
+  function isLockOn() {
+    if (document.documentElement.classList.contains("pf-locked")) return true;
+    const lk = document.getElementById("lock");
+    return !!(lk && lk.classList.contains("on"));
+  }
+  function isSheetControl(t) {
+    return !!(t && t.closest && t.closest("input, select, textarea, button, a, label, option, [contenteditable='true']"));
+  }
+  function startSheetDrag(ev) {
+    if (sheetDrag || !sheetIsOpen() || discardOpen() || isLockOn()) return;
+    const sh = $("#sheet");
+    const t = ev.target;
+    if (!t || !sh.contains(t)) return;
+    if (isSheetControl(t)) return;
+    const body = t.closest(".sheet-body");
+    const fromBody = !!body;
+    if (fromBody && body.scrollTop > 1) return;
+    const pt = evPoint(ev);
+    sheetDrag = {
+      id: pt.id,
+      startX: pt.x,
+      startY: pt.y,
+      lastY: pt.y,
+      lastT: ev.timeStamp || Date.now(),
+      vy: 0,
+      fromBody: fromBody,
+      armed: !fromBody,
+      pointerId: ev.pointerId,
+      target: t,
+      moved: false
+    };
+  }
+  function moveSheetDrag(ev) {
+    if (!sheetDrag) return;
+    const pt = evPoint(ev);
+    if (pt.id !== sheetDrag.id && ev.pointerId != null && ev.pointerId !== sheetDrag.pointerId) return;
+    const dx = pt.x - sheetDrag.startX;
+    const dy = pt.y - sheetDrag.startY;
+    const now = ev.timeStamp || Date.now();
+    const dt = Math.max(1, now - sheetDrag.lastT);
+    if (!sheetDrag.armed) {
+      if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) { sheetDrag = null; return; }
+      if (dy < -8) { sheetDrag = null; return; }
+      if (dy > 8) {
+        const body = $("#sheet .sheet-body");
+        if (sheetDrag.fromBody && body && body.scrollTop > 1) { sheetDrag = null; return; }
+        sheetDrag.armed = true;
+        sheetDrag.startY = pt.y;
+        if (ev.cancelable) ev.preventDefault();
+        if (sheetDrag.target && ev.pointerId != null && sheetDrag.target.setPointerCapture) {
+          try { sheetDrag.target.setPointerCapture(ev.pointerId); } catch (e) {}
+        }
+      } else {
+        return;
+      }
+    }
+    if (ev.cancelable) ev.preventDefault();
+    const y = Math.max(0, pt.y - sheetDrag.startY);
+    const instVy = (pt.y - sheetDrag.lastY) / dt;
+    sheetDrag.vy = sheetDrag.vy * 0.6 + instVy * 0.4;
+    sheetDrag.lastY = pt.y;
+    sheetDrag.lastT = now;
+    if (y > 2) {
+      sheetDrag.moved = true;
+      suppressOverlayClick = true;
+    }
+    applySheetDrag(y);
+  }
+  function endSheetDrag(ev) {
+    if (!sheetDrag) return;
+    if (ev && ev.pointerId != null && sheetDrag.pointerId != null && ev.pointerId !== sheetDrag.pointerId) return;
+    const drag = sheetDrag;
+    sheetDrag = null;
+    const sh = $("#sheet");
+    if (!sh || !drag.armed || !sh.classList.contains("dragging")) {
+      clearSheetDragStyles();
+      return;
+    }
+    const pt = ev ? evPoint(ev) : { x: drag.lastY, y: drag.lastY };
+    const dy = Math.max(0, (ev ? pt.y : drag.lastY) - drag.startY);
+    const h = Math.max(1, sh.getBoundingClientRect().height);
+    const flick = drag.vy > 0.6 && dy > 18;
+    if (dy > h * 0.25 || flick) requestCloseSheet({ fromDrag: true });
+    else snapSheetBack();
+    setTimeout(function () { suppressOverlayClick = false; }, 320);
+  }
+  function cancelSheetDrag() {
+    if (!sheetDrag) return;
+    sheetDrag = null;
+    if (sheetIsOpen()) snapSheetBack();
+    else clearSheetDragStyles();
+  }
+  function installSheetGestures() {
+    if (sheetGesturesBound) return;
+    sheetGesturesBound = true;
+    document.addEventListener("pointerdown", function (ev) {
+      if (ev.pointerType === "mouse" && ev.button !== 0) return;
+      startSheetDrag(ev);
+    }, { capture: true });
+    document.addEventListener("pointermove", function (ev) { moveSheetDrag(ev); }, { capture: true });
+    document.addEventListener("pointerup", function (ev) { endSheetDrag(ev); }, { capture: true });
+    document.addEventListener("pointercancel", function () { cancelSheetDrag(); }, { capture: true });
+    document.addEventListener("touchstart", function (ev) { startSheetDrag(ev); }, { capture: true, passive: true });
+    document.addEventListener("touchmove", function (ev) { moveSheetDrag(ev); }, { capture: true, passive: false });
+    document.addEventListener("touchend", function (ev) { endSheetDrag(ev); }, { capture: true });
+    document.addEventListener("touchcancel", function () { cancelSheetDrag(); }, { capture: true });
+    window.addEventListener("resize", function () { if (sheetDrag) cancelSheetDrag(); });
+  }
+
   function openSheet(html) {
     haptic(8);
+    hideDiscard();
+    clearSheetDragStyles();
+    sheetDrag = null;
+    installSheetGestures();
     $("#overlay").classList.add("on");
     const sh = $("#sheet");
     sh.innerHTML = html;
     sh.classList.add("on");
+    const form = sh.querySelector("form");
+    sheetFormSnap = form ? formSnapshot(form) : null;
     const first = sh.querySelector("input, select, textarea");
     if (first) setTimeout(function () { first.focus(); }, 320);
   }
   function closeSheet() {
-    $("#overlay").classList.remove("on");
-    $("#sheet").classList.remove("on");
+    hideDiscard();
+    sheetDrag = null;
+    sheetFormSnap = null;
+    clearSheetDragStyles();
+    const ov = $("#overlay");
+    if (ov) ov.classList.remove("on");
+    const sh = $("#sheet");
+    if (sh) sh.classList.remove("on");
     state.sheet = null;
   }
 
@@ -4170,7 +4475,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
           persist(); render(); if (state.pending.length) openPending();
           break;
         }
-        case "close-sheet": closeSheet(); break;
+        case "close-sheet": requestCloseSheet(); break;
         case "add-receipt": openReceiptForm(null); break;
         case "add-receipt-for": {
           const id = t.getAttribute("data-id");
@@ -4272,7 +4577,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       }
     };
     const ov = $("#overlay");
-    if (ov) ov.onclick = closeSheet;
+    if (ov) ov.onclick = function () { if (!suppressOverlayClick) requestCloseSheet(); };
+    installSheetGestures();
     const sheetEl = $("#sheet");
     if (sheetEl) {
       sheetEl.oninput = sheetEl.onchange = function (ev) {
@@ -5314,6 +5620,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     backup: { collect: collectBackupPayload, encrypt: encryptBackup, decrypt: decryptBackup, parse: parseBackupEnvelope, apply: applyBackupPayload, shouldShow: shouldShowBackupReminder, last: lastBackupISO, firstUse: firstUseISO, iterations: BK_ITER, fileName: backupFileName },
     money: money, moneyCur: moneyCur,
     hide: { isOn: function () { return hideAmounts; }, set: saveHideAmounts, hideOnOpen: function () { return hideOnOpen; }, setHideOnOpen: saveHideOnOpen },
+    requestCloseSheet: requestCloseSheet, closeSheet: closeSheet, sheetIsDirty: sheetIsDirty,
     lock: { cfg: lockCfg, lockNow: lockNow, isLocked: function () { return lock.locked; }, bioAvail: function () { return lock.bioAvail; } }
   };
   document.addEventListener("DOMContentLoaded", boot);
