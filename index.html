@@ -786,6 +786,16 @@ html.pf-cover #toast { display: none !important; }
 .split-card .up-value { font-size: 20px; font-weight: 700; letter-spacing: -0.4px; line-height: 1.2; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .split-card .up-meta { margin-top: 6px; font-size: 12px; color: var(--secondary); }
 
+/* v14-2: As-of question on a receipt dated after the as-of date */
+.asof-ask { margin: 4px 0 12px; padding: 14px; background: var(--sheet-bg); border: 1px solid var(--sep); box-shadow: inset 4px 0 0 var(--navy); }
+.asof-ask-title { font-weight: 700; font-size: 16px; margin: 0 0 8px; }
+.asof-ask-text { font-size: 14px; line-height: 1.4; margin: 0 0 8px; color: var(--secondary); }
+.asof-ask-text b { color: var(--label); font-weight: 600; }
+.asof-ask-actions { flex-direction: column; gap: 8px; margin: 12px 0 0; }
+.asof-ask-actions .btn { width: 100%; flex: none; }
+.asof-ask-actions .btn.secondary { background: var(--fill-strong); }
+form.asking-asof > .sheet-actions:not(.asof-ask-actions) { display: none; }
+
 </style>
 </head>
 <body>
@@ -3751,6 +3761,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       (opts.intro ? '<div class="banner info">' + escapeHtml(opts.intro) + "</div>" : "") +
       fields.map(function (f) { return fieldHtml(f, values ? values[f.key] : ""); }).join("") +
       '<div class="banner amber" data-role="warn" hidden></div>' +
+      (opts.form === "receipt" ? '<div class="banner info asof-ask" data-role="asof-ask" role="group" aria-label="Move As-of date?" data-testid="asof-ask" hidden></div>' : "") +
       '<div class="sheet-actions"><button type="submit" class="btn" data-testid="form-save">' + escapeHtml(opts.submit || "Save") + "</button></div>" +
       (opts.after || "") + "</form>";
   }
@@ -3949,7 +3960,21 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     if (!f.date) errs.date = "Date is required (blank makes Home incomplete).";
     if (Object.keys(errs).length) { showErrors(form, errs); return; }
     const asOf = model.asOfISO;
-    const futureVs = (asOf && f.date > asOf) ? "the as-of date (" + asOf + ")" : (f.date > todayISO() ? "today" : "");
+    const prevR = state.sheet.row ? model.receipts.find(function (r) { return r.row === state.sheet.row; }) : null;
+    const dateChanged = !prevR || prevR.dateISO !== f.date;
+    // v14-2: a new receipt (or a date changed to) after the as-of date asks one Yes/No question.
+    // Never moves As-of on its own and never uses today; Yes moves it to the receipt's own date.
+    let asOfWrite = null;
+    if (asOf && f.date > asOf && dateChanged && model.asOfRef) {
+      try { asOfWrite = wDate(model.asOfRef.sheet, model.asOfRef.ref, f.date); } catch (e) { asOfWrite = null; }
+    }
+    const decision = state.sheet.asOfDecision;
+    if (asOfWrite && decision !== "yes" && decision !== "no") {
+      showAsOfAsk(form, f.date, asOf);
+      return;
+    }
+    const skipFutureWarn = asOf && f.date > asOf && (asOfWrite || !dateChanged);
+    const futureVs = skipFutureWarn ? "" : (asOf && f.date > asOf) ? "the as-of date (" + asOf + ")" : (f.date > todayISO() ? "today" : "");
     if (futureVs && !state.sheet.confirmFuture) {
       const warn = form.querySelector('[data-role="warn"]');
       warn.hidden = false;
@@ -3957,6 +3982,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       state.sheet.confirmFuture = true;
       return;
     }
+    const moveAsOf = !!(asOfWrite && decision === "yes");
     const rr = model.receiptRange;
     const sheet = rr.sheet;
     const c = rr.cols;
@@ -3977,8 +4003,55 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       const change = state.sheet.row
         ? { entity: "receipt", row: row, sheet: sheet, loanId: f.loanId, dateISO: f.date, amount: amt, currency: f.currency || "", notes: f.notes }
         : { entity: "receipt", action: "add", row: row, sheet: sheet, loanId: f.loanId, dateISO: f.date, amount: amt, currency: f.currency || "", notes: f.notes };
-      pushOp((state.sheet.row ? "Updated receipt " : "Receipt ") + moneyCur(amt, f.currency, true) + " · " + f.loanId + " (row " + row + ")", [change], writes);
+      const changes = [change];
+      let label = (state.sheet.row ? "Updated receipt " : "Receipt ") + moneyCur(amt, f.currency, true) + " · " + f.loanId + " (row " + row + ")";
+      if (moveAsOf) {
+        // Same queued write as the manual As-of editor (submitAsOf): Loans!I3, reaches Excel only on Save Excel.
+        changes.push({ entity: "asOf", value: f.date });
+        writes.push(asOfWrite);
+        label += " · As-of date " + f.date;
+      }
+      pushOp(label, changes, writes);
     } catch (e) { showErrors(form, { amount: e.message }); }
+  }
+  function showAsOfAsk(form, dateISO, asOfISO) {
+    const box = form.querySelector('[data-role="asof-ask"]');
+    if (!box) return;
+    const warn = form.querySelector('[data-role="warn"]');
+    if (warn) { warn.hidden = true; warn.textContent = ""; }
+    const after = dateISO > todayISO() ? " This date is also after today." : "";
+    box.innerHTML = '<div class="asof-ask-title">Move As-of to this date so the payment counts?</div>' +
+      '<div class="asof-ask-text" data-testid="asof-ask-text">This receipt is dated <b>' + escapeHtml(fmtChartDate(dateISO)) + "</b>. The current As-of date is <b>" +
+      escapeHtml(fmtChartDate(asOfISO)) + "</b>, so this payment is not counted in totals yet." + escapeHtml(after) + "</div>" +
+      '<div class="asof-ask-text">Yes saves the receipt and moves As-of to ' + escapeHtml(fmtChartDate(dateISO)) +
+      ". No saves the receipt and keeps As-of on " + escapeHtml(fmtChartDate(asOfISO)) + ". Excel changes only when you tap Save Excel.</div>" +
+      '<div class="sheet-actions asof-ask-actions">' +
+      '<button type="button" class="btn" data-act="asof-yes" data-testid="asof-yes">Yes, move As-of</button>' +
+      '<button type="button" class="btn secondary" data-act="asof-no" data-testid="asof-no">No, keep As-of</button></div>';
+    box.hidden = false;
+    form.classList.add("asking-asof");
+    state.sheet.asOfDecision = null;
+    state.sheet.asking = true;
+    state.sheet.askedValues = JSON.stringify(readForm(form, state.sheet.fields));
+    const y = box.querySelector('[data-testid="asof-yes"]');
+    if (box.scrollIntoView) box.scrollIntoView({ block: "nearest" });
+    if (y) setTimeout(function () { try { y.focus({ preventScroll: true }); } catch (e) {} }, 30);
+  }
+  function hideAsOfAsk(form) {
+    if (!form) return;
+    const box = form.querySelector('[data-role="asof-ask"]');
+    if (box) { box.hidden = true; box.innerHTML = ""; }
+    form.classList.remove("asking-asof");
+    if (state.sheet) { state.sheet.asking = false; state.sheet.asOfDecision = null; }
+  }
+  function answerAsOf(yes) {
+    const form = document.querySelector('#sheet form[data-form="receipt"]');
+    if (!form || !state.sheet || state.sheet.kind !== "receipt" || !state.sheet.asking) return;
+    state.sheet.asOfDecision = yes ? "yes" : "no";
+    state.sheet.asking = false;
+    submitReceipt(form);
+    // If the save did not go through (validation), allow asking again on the next save.
+    if (state.sheet && state.sheet.kind === "receipt") hideAsOfAsk(form);
   }
 
   /* Loan */
@@ -4516,6 +4589,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         case "edit-type": openGeneric("types", row, list); break;
         case "add-type": openGeneric("types", null, list); break;
         case "edit-asof": openAsOf(); break;
+        case "asof-yes": answerAsOf(true); break;
+        case "asof-no": answerAsOf(false); break;
         case "goto-assets": state.view = "assets"; render(); break;
         case "goto-debts": state.view = "more"; state.moreScreen = "debts"; render(); break;
         case "goto-history": state.view = "more"; state.moreScreen = "history"; render(); window.scrollTo(0, 0); break;
@@ -4585,6 +4660,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         const form = ev.target && ev.target.closest && ev.target.closest("form");
         if (form && ev.type === "change" && ev.target.name === "loanId") syncReceiptCurrency(form);
         if (form) updateFxHint(form);
+        if (form && state.sheet && state.sheet.asking && form.getAttribute("data-form") === "receipt" &&
+          JSON.stringify(readForm(form, state.sheet.fields)) !== state.sheet.askedValues) hideAsOfAsk(form);
         if (form && ev.target.name === "freq") updateFreqUI(form);
       };
       sheetEl.onsubmit = function (ev) {
