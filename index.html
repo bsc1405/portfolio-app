@@ -801,6 +801,16 @@ html.pf-cover #toast { display: none !important; }
 .asof-ask-actions .btn.secondary { background: var(--fill-strong); }
 form.asking-asof > .sheet-actions:not(.asof-ask-actions) { display: none; }
 
+
+/* v14-4: mismatch details sheet — sizes match existing row/banner text, nothing smaller */
+.mm-list { margin: 0; }
+.mm-item { padding: 14px 14px; border-bottom: 0.5px solid var(--sep); }
+.mm-item:last-child { border-bottom: 0; }
+.mm-item .title { font-weight: 650; font-size: 16px; }
+.mm-item .vals { font-size: 15px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.mm-item .meta { font-size: 13px; color: var(--secondary); margin-top: 4px; }
+.mm-note { font-size: 14px; line-height: 1.4; color: var(--secondary); text-align: left; margin: 14px 0 0; }
+
 </style>
 </head>
 <body>
@@ -2260,6 +2270,9 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     return null;
   }
 
+  function mismatchMessage(it) {
+    return it.label + " cached " + money(it.excel) + " vs computed " + money(it.app);
+  }
   function crossCheck(model, computed) {
     const msgs = [];
     const approx = function (a, b) {
@@ -2267,57 +2280,72 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       if (!isNum(a) || !isNum(b)) return false;
       return Math.abs(Number(a) - Number(b)) < 0.02;
     };
+    const accountsSheet = (model.accountRange && model.accountRange.sheet) || "Accounts";
+    const propsSheet = (model.propertyRange && model.propertyRange.sheet) || "Properties";
+    const loansSheet = (model.debtRange && model.debtRange.sheet) || (model.loans[0] && model.loans[0].sheet) || "Loans";
+    const add = function (label, sheetCell, excel, app) {
+      const it = { label: label, sheetCell: sheetCell || "", excel: excel, app: app };
+      it.message = mismatchMessage(it);
+      it.toString = function () { return this.message; };
+      msgs.push(it);
+    };
     if (isNum(model.cached.accountsTotal) && !approx(model.cached.accountsTotal, computed.accountsUsd)) {
-      msgs.push("Accounts total cached " + money(model.cached.accountsTotal) + " vs computed " + money(computed.accountsUsd));
+      add("Accounts total", accountsSheet + "!E105", model.cached.accountsTotal, computed.accountsUsd);
     }
     if (isNum(model.cached.equityAll) && !approx(model.cached.equityAll, computed.equityAll)) {
-      msgs.push("Property equity cached " + money(model.cached.equityAll) + " vs computed " + money(computed.equityAll));
+      add("Property equity", propsSheet + "!F62", model.cached.equityAll, computed.equityAll);
     }
     if (isNum(model.cached.equityInclude) && !approx(model.cached.equityInclude, computed.equityYes)) {
-      msgs.push("Included property equity (memo) cached " + money(model.cached.equityInclude) + " vs computed " + money(computed.equityYes));
+      add("Included property equity (memo)", propsSheet + "!F61", model.cached.equityInclude, computed.equityYes);
     }
     if (isNum(model.cached.debtsTotal) && !approx(model.cached.debtsTotal, computed.debtsUsd)) {
-      msgs.push("Debts cached " + money(model.cached.debtsTotal) + " vs computed " + money(computed.debtsUsd));
+      add("Debts", loansSheet + "!F3099", model.cached.debtsTotal, computed.debtsUsd);
     }
     model.loans.forEach(function (ln, i) {
       const r = computed.loans[i];
       if (!r || r.inactive || !r.ready) return;
+      const loanName = (ln.id && String(ln.id).trim()) || (ln.borrower && String(ln.borrower).trim()) || ("row " + ln.row);
+      const pCol = (ln.cols && ln.cols.principal) || "K";
+      const slot = ln.row - 5;
+      const lsheet = ln.sheet || loansSheet;
       if (isNum(ln.principalCached) && !approx(ln.principalCached, r.principal)) {
-        msgs.push(ln.id + " principal cached " + money(ln.principalCached) + " vs computed " + money(r.principal));
+        add("Loan " + loanName + " principal", lsheet + "!" + pCol + ln.row, ln.principalCached, r.principal);
       }
       if (isNum(ln.unpaidCached) && !approx(ln.unpaidCached, r.unpaid)) {
-        msgs.push(ln.id + " unpaid interest cached " + money(ln.unpaidCached) + " vs computed " + money(r.unpaid));
+        add("Loan " + loanName + " unpaid interest", lsheet + "!S" + (9 + slot), ln.unpaidCached, r.unpaid);
       }
     });
     const h = model.cached.home || {};
     if (isNum(h.A6) && computed.complete && !approx(h.A6, computed.nw)) {
-      msgs.push("Net worth cached " + money(h.A6) + " vs computed " + money(computed.nw));
+      add("Net worth", "Home!A6", h.A6, computed.nw);
     }
     const assetsCache = isNum(h.D6) ? h.D6 : h.B10;
+    const assetsCell = isNum(h.D6) ? "Home!D6" : "Home!B10";
     if (isNum(assetsCache) && computed.complete && !approx(assetsCache, computed.assets)) {
-      msgs.push("Total assets cached " + money(assetsCache) + " vs computed " + money(computed.assets));
+      add("Total assets", assetsCell, assetsCache, computed.assets);
     }
     if (isNum(h.B14) && !approx(h.B14, computed.accountsUsd)) {
-      msgs.push("Accounts cached " + money(h.B14) + " vs computed " + money(computed.accountsUsd));
+      add("Accounts", "Home!B14", h.B14, computed.accountsUsd);
     }
     if (isNum(h.B15) && computed.complete && !approx(h.B15, computed.recvPrin)) {
-      msgs.push("Money lent cached " + money(h.B15) + " vs computed " + money(computed.recvPrin));
+      add("Money lent", "Home!B15", h.B15, computed.recvPrin);
     }
     if (isNum(h.B16) && !approx(h.B16, computed.equityAll)) {
-      msgs.push("Property equity cached " + money(h.B16) + " vs computed " + money(computed.equityAll));
+      add("Property equity", "Home!B16", h.B16, computed.equityAll);
     }
     const debtsCache = isNum(h.B18) ? h.B18 : (isNum(h.G6) ? h.G6 : h.B11);
+    const debtsCell = isNum(h.B18) ? "Home!B18" : (isNum(h.G6) ? "Home!G6" : "Home!B11");
     if (isNum(debtsCache) && !approx(debtsCache, computed.debtsUsd)) {
-      msgs.push("Debts cached " + money(debtsCache) + " vs computed " + money(computed.debtsUsd));
+      add("Debts", debtsCell, debtsCache, computed.debtsUsd);
     }
     if (isNum(h.B19) && !approx(h.B19, computed.openBills)) {
-      msgs.push("Open bills cached " + money(h.B19) + " vs computed " + money(computed.openBills));
+      add("Open bills", "Home!B19", h.B19, computed.openBills);
     }
     if (isNum(h.B20) && !approx(h.B20, computed.incomeYr)) {
-      msgs.push("Planned income cached " + money(h.B20) + " vs computed " + money(computed.incomeYr));
+      add("Planned income", "Home!B20", h.B20, computed.incomeYr);
     }
     if (isNum(h.B21) && !approx(h.B21, computed.expYr)) {
-      msgs.push("Planned expenses cached " + money(h.B21) + " vs computed " + money(computed.expYr));
+      add("Planned expenses", "Home!B21", h.B21, computed.expYr);
     }
     return msgs;
   }
@@ -2898,6 +2926,77 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
   }
 
 
+
+  const MISMATCH_NOTE = "If these stay after opening the file in Excel (signed in, not read-only) and reloading, the app and workbook calculate this total differently — send a screenshot.";
+
+  function mismatchList(list) {
+    return (list || []).map(function (it) {
+      if (it && typeof it === "object" && it.label != null) return it;
+      return { label: String(it), sheetCell: "", excel: null, app: null, message: String(it) };
+    });
+  }
+  function mismatchCopyText(list) {
+    const rows = mismatchList(list || state.mismatch);
+    const lines = ["Totals that don't match"];
+    rows.forEach(function (it) {
+      let line = it.label + " — Excel: " + money(it.excel) + " · App: " + money(it.app);
+      if (it.sheetCell) line += " · " + it.sheetCell;
+      lines.push(line);
+    });
+    lines.push("");
+    lines.push(MISMATCH_NOTE);
+    return lines.join("\n");
+  }
+  function openMismatchDetails() {
+    const rows = mismatchList(state.mismatch);
+    let body = '<div class="sheet-body" data-testid="mismatch-sheet">';
+    if (!rows.length) body += '<p class="muted">No mismatched totals.</p>';
+    else {
+      body += '<div class="list-card mm-list">';
+      rows.forEach(function (it, i) {
+        body += '<div class="mm-item" data-testid="mismatch-item" data-label="' + escapeHtml(it.label) + '">' +
+          '<div class="title">' + escapeHtml(it.label) + "</div>" +
+          '<div class="vals">Excel: ' + escapeHtml(money(it.excel)) + " · App: " + escapeHtml(money(it.app)) + "</div>" +
+          (it.sheetCell ? '<div class="meta">' + escapeHtml(it.sheetCell) + "</div>" : "") +
+          "</div>";
+      });
+      body += "</div>";
+    }
+    body += '<p class="mm-note" data-testid="mismatch-note">' + escapeHtml(MISMATCH_NOTE) + "</p>";
+    body += '<div class="sheet-actions"><button type="button" class="btn secondary" data-act="mismatch-copy" data-testid="mismatch-copy">Copy</button></div>';
+    body += "</div>";
+    state.sheet = { kind: "mismatch" };
+    openSheet('<div class="sheet-handle"></div><div class="sheet-head"><button type="button" class="pill ghost" data-act="close-sheet" data-testid="mismatch-close">Close</button><h2>Totals that don\'t match</h2><span style="width:64px"></span></div>' + body);
+  }
+  function copyMismatchList() {
+    const text = mismatchCopyText(state.mismatch);
+    function ok() { toast("Copied the list"); }
+    function fail() { toast("Could not copy"); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(ok).catch(function () {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = text; ta.setAttribute("readonly", "");
+          ta.style.cssText = "position:fixed;left:-9999px";
+          document.body.appendChild(ta); ta.select();
+          const done = document.execCommand("copy");
+          document.body.removeChild(ta);
+          if (done) ok(); else fail();
+        } catch (e) { fail(); }
+      });
+      return;
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;left:-9999px";
+      document.body.appendChild(ta); ta.select();
+      const done = document.execCommand("copy");
+      document.body.removeChild(ta);
+      if (done) ok(); else fail();
+    } catch (e) { fail(); }
+  }
+
   function render() {
     applyTheme();
     const app = $("#app");
@@ -2977,7 +3076,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         escapeHtml((comp.noRate || []).join(", ")) + "). Excel shows #VALUE! there and leaves it out of net worth. Add a rate in More → Currencies.</div>";
     }
     if (state.mismatch && state.mismatch.length && !state.pending.length) {
-      html += '<div class="banner red">Some Excel totals do not match the app yet. Open the saved file in Excel so formulas recalculate, then reload.</div>';
+      html += '<div class="banner red" data-testid="mismatch-banner">Some Excel totals do not match the app yet. Open the saved file in Excel so formulas recalculate, then reload.' +
+        '<div class="banner-actions"><button type="button" class="pill ghost" data-act="mismatch-details" data-testid="mismatch-details">Details</button></div></div>';
     }
     html += renderSnapshotBanner(model);
     html += renderLoanDueBanner(model, comp);
@@ -4554,6 +4654,8 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
           break;
         }
         case "close-sheet": requestCloseSheet(); break;
+        case "mismatch-details": openMismatchDetails(); break;
+        case "mismatch-copy": copyMismatchList(); break;
         case "add-receipt": openReceiptForm(null); break;
         case "add-receipt-for": {
           const id = t.getAttribute("data-id");
@@ -5701,6 +5803,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     fx: { cfg: fxCfg, fetchNow: fetchFxRate, maybeAuto: maybeAutoFx, appRate: appInrRate, workbookRate: workbookInrRate, displayModel: displayModel, sane: fxSane, sources: FX_SOURCES },
     backup: { collect: collectBackupPayload, encrypt: encryptBackup, decrypt: decryptBackup, parse: parseBackupEnvelope, apply: applyBackupPayload, shouldShow: shouldShowBackupReminder, last: lastBackupISO, firstUse: firstUseISO, iterations: BK_ITER, fileName: backupFileName },
     money: money, moneyCur: moneyCur,
+    crossCheck: crossCheck, mismatchCopyText: mismatchCopyText,
     hide: { isOn: function () { return hideAmounts; }, set: saveHideAmounts, hideOnOpen: function () { return hideOnOpen; }, setHideOnOpen: saveHideOnOpen },
     requestCloseSheet: requestCloseSheet, closeSheet: closeSheet, sheetIsDirty: sheetIsDirty,
     lock: { cfg: lockCfg, lockNow: lockNow, isLocked: function () { return lock.locked; }, bioAvail: function () { return lock.bioAvail; } }
