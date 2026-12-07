@@ -99,6 +99,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button { border: 0; background: none; padding: 0; cursor: pointer; }
 img, svg { display: block; }
 a { color: var(--blue); }
+/* v14-3: block iOS double-tap-to-zoom on taps; pinch-zoom stays available.
+   More specific touch-action: none on sheet handles/heads still wins. */
+html, body, button, a, input, select, textarea, [data-act], [data-lock] { touch-action: manipulation; }
 
 #app {
   min-height: 100%;
@@ -625,7 +628,7 @@ ol.steps li.done::before { background: var(--green); content: "✓"; }
 .list-toolbar .search { flex: 1 1 160px; margin: 0; }
 .list-sort {
   height: 44px; border: 0; border-radius: 12px;
-  background: var(--fill); padding: 0 12px; font-size: 15px; min-width: 140px;
+  background: var(--fill); padding: 0 12px; font-size: 16px; min-width: 140px;
   outline: none;
 }
 .list-sort:focus { box-shadow: 0 0 0 3px var(--ring); }
@@ -731,9 +734,11 @@ html.pf-locked #app, html.pf-cover #app { display: none !important; }
 html.pf-cover #toast { display: none !important; }
 #lock {
   position: fixed; inset: 0; z-index: 1000; display: none;
+  width: 100%; height: 100%; height: 100dvh; min-width: 100%; min-height: 100%; min-height: 100dvh;
   background: var(--bg); color: var(--label);
   padding: calc(var(--safe-top) + 24px) 24px calc(var(--safe-bot) + 16px);
-  overflow: auto; -webkit-user-select: none; user-select: none;
+  overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  -webkit-user-select: none; user-select: none;
 }
 #lock.on { display: flex; }
 .lock-wrap { margin: auto; width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: center; min-height: min(100%, 680px); justify-content: space-between; gap: 18px; }
@@ -747,9 +752,9 @@ html.pf-cover #toast { display: none !important; }
 .pin-dots.shake { animation: pf-shake 0.38s ease; }
 @keyframes pf-shake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-10px); } 40% { transform: translateX(9px); } 60% { transform: translateX(-6px); } 80% { transform: translateX(4px); } }
 .lock-err { margin: 6px 0 0; min-height: 18px; color: var(--red); font-size: 13px; font-weight: 600; }
-.keypad { display: grid; grid-template-columns: repeat(3, 76px); gap: 16px 26px; justify-content: center; }
+.keypad { display: grid; grid-template-columns: repeat(3, 76px); gap: 16px 26px; justify-content: center; touch-action: manipulation; }
 .keypad > span { width: 76px; height: 76px; }
-.key { width: 76px; height: 76px; border-radius: 50%; background: var(--fill); display: flex; flex-direction: column; align-items: center; justify-content: center; transition: background 0.08s, transform 0.08s; }
+.key, .key.fn { width: 76px; height: 76px; border-radius: 50%; background: var(--fill); display: flex; flex-direction: column; align-items: center; justify-content: center; transition: background 0.08s, transform 0.08s; touch-action: manipulation; }
 .key:active { background: var(--fill-strong); transform: scale(0.96); }
 .key .kd { font-size: 30px; font-weight: 400; line-height: 1; }
 .key .kl { font-size: 9px; font-weight: 700; letter-spacing: 0.14em; color: var(--secondary); margin-top: 3px; }
