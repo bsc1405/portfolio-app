@@ -1279,6 +1279,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       insurance: [], business: [], history: [], fx: [], types: {}, guide: [],
       asOfISO: null, asOfRef: null, cached: {}
     };
+    model.homeSheet = home ? home.name : null;
 
     if (loans) {
       model.asOfISO = parseDateCell(cell(loans, "I3"));
@@ -2368,6 +2369,200 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     }
     throw new Error("Cell " + ref + " is not an existing input cell; nothing written.");
   }
+  /* ---------- v14-5: refresh cached results (<v>) of formula cells that crossCheck reads ----------
+     Never touches <f>. Only writes a cell when its formula text is exactly the one the app models.
+     Values come from computeAll on the Excel-faithful live model (workbook rates, not the app rate). */
+  function xmlUnescape(s) {
+    return String(s == null ? "" : s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+  }
+  function colLetters(n) {
+    let s = "";
+    while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); }
+    return s;
+  }
+  function colNumber(letters) {
+    let n = 0;
+    String(letters).toUpperCase().split("").forEach(function (ch) { n = n * 26 + (ch.charCodeAt(0) - 64); });
+    return n;
+  }
+  function parseXmlAttrs(s) {
+    const o = {};
+    String(s || "").replace(/([\w:]+)="([^"]*)"/g, function (m, k, v) { o[k] = v; return m; });
+    return o;
+  }
+  function findCellXml(xml, ref) {
+    const re = new RegExp('<c r="' + ref + '"(?=[\\s>/])([^>]*?)(?:/>|>([\\s\\S]*?)</c>)');
+    const m = re.exec(xml);
+    if (!m) return null;
+    return { index: m.index, whole: m[0], attrs: m[1] || "", inner: m[2] == null ? null : m[2] };
+  }
+  function cachedNumStr(v) {
+    if (Object.is(v, -0)) return "0";
+    return String(v);
+  }
+  function inCellRange(ref, range) {
+    const a = /^([A-Z]+)(\d+)$/.exec(ref), r = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(range || "");
+    if (!a || !r) return false;
+    const c = colNumber(a[1]), row = +a[2];
+    return c >= colNumber(r[1]) && c <= colNumber(r[3]) && row >= +r[2] && row <= +r[4];
+  }
+  function setCachedValue(xml, tgt) {
+    const c = findCellXml(xml, tgt.ref);
+    if (!c) return { xml: xml, status: "skip", why: "cell not found" };
+    if (c.inner == null) return { xml: xml, status: "skip", why: "not a formula cell" };
+    if (/<is[\s>]/.test(c.inner)) return { xml: xml, status: "skip", why: "inline string cell" };
+    const fm = /<f((?:\s[^>]*?)?)(\/>|>([\s\S]*?)<\/f>)/.exec(c.inner);
+    if (!fm) return { xml: xml, status: "skip", why: "not a formula cell" };
+    const fa = parseXmlAttrs(fm[1]);
+    if (fa.t === "array" || fa.t === "dataTable") return { xml: xml, status: "skip", why: "array/data-table formula" };
+    const ftext = xmlUnescape(fm[3] || "");
+    let eff = { text: ftext, masterRef: tgt.ref, range: "", shared: false };
+    if (fa.t === "shared") {
+      if (ftext) eff = { text: ftext, masterRef: tgt.ref, range: fa.ref || "", shared: true };
+      else {
+        const mm = new RegExp('<c r="([A-Z]+\\d+)"[^>]*><f t="shared" ref="([A-Z]+\\d+:[A-Z]+\\d+)" si="' + fa.si + '">([^<]*)</f>').exec(xml);
+        if (!mm) return { xml: xml, status: "skip", why: "shared-formula master not found" };
+        eff = { text: xmlUnescape(mm[3]), masterRef: mm[1], range: mm[2], shared: true };
+        if (!inCellRange(tgt.ref, mm[2])) return { xml: xml, status: "skip", why: "cell outside its shared-formula range" };
+      }
+    }
+    if (!tgt.ok(eff, xml)) return { xml: xml, status: "skip", why: "formula differs from the one the app models" };
+    const tm = /\st="([^"]*)"/.exec(c.attrs);
+    const vm = /<v>([^<]*)<\/v>/.exec(c.inner);
+    if ((!tm || tm[1] === "n") && vm && vm[1] !== "" && Number.isFinite(Number(vm[1])) && Math.abs(Number(vm[1]) - tgt.value) < 0.005) {
+      return { xml: xml, status: "unchanged" };
+    }
+    const num = cachedNumStr(tgt.value);
+    let inner;
+    if (/<v>[^<]*<\/v>|<v\/>/.test(c.inner)) inner = c.inner.replace(/<v>[^<]*<\/v>|<v\/>/, function () { return "<v>" + num + "</v>"; });
+    else inner = c.inner.replace(fm[0], function () { return fm[0] + "<v>" + num + "</v>"; });
+    const attrs = c.attrs.replace(/\st="([^"]*)"/, function (m, tv) { return tv === "n" ? m : ""; });
+    const cell = '<c r="' + tgt.ref + '"' + attrs + ">" + inner + "</c>";
+    return { xml: xml.slice(0, c.index) + cell + xml.slice(c.index + c.whole.length), status: "written" };
+  }
+  function cachedTargets(model, comp) {
+    const T = [], skipped = [];
+    const exact = function () {
+      const list = Array.prototype.slice.call(arguments);
+      return function (eff) { return !eff.shared && list.indexOf(eff.text) >= 0; };
+    };
+    const num = function (v) { return typeof v === "number" && Number.isFinite(v); };
+    const add = function (sheet, ref, label, value, ok, why) {
+      if (!num(value)) { skipped.push({ sheet: sheet, ref: ref, label: label, why: why || "app value is not a finite number" }); return; }
+      T.push({ sheet: sheet, ref: ref, label: label, value: value, ok: ok });
+    };
+    const home = model.homeSheet || "Home";
+    const accSheet = (model.accountRange && model.accountRange.sheet) || "Accounts";
+    const propSheet = (model.propertyRange && model.propertyRange.sheet) || "Properties";
+    const loansSheet = (model.debtRange && model.debtRange.sheet) || (model.loans[0] && model.loans[0].sheet) || "Loans";
+    const gate = function (v) { return comp.complete ? v : null; };
+    const gwhy = "workbook not Ready, so Excel shows a status text, not a number";
+    add(accSheet, "E105", "Accounts total", comp.accountsUsd, exact("SUM(E5:E104)"));
+    add(propSheet, "F62", "Property equity", comp.equityAll, exact("SUM(K5:K59)"));
+    const incOdd = (model.properties || []).some(function (p) { return p.include && String(p.includeRaw).toLowerCase() !== "yes"; });
+    if (incOdd) skipped.push({ sheet: propSheet, ref: "F61", label: "Included property equity", why: "an Include cell has extra spaces; Excel's SUMIF would not match it" });
+    else add(propSheet, "F61", "Included property equity", comp.equityYes, exact('SUMIF(H5:H59,"Yes",K5:K59)'));
+    add(loansSheet, "F3099", "Debts", comp.debtsUsd, exact("SUM(F3039:F3098)"));
+    // Loans!K31 (Money lent): USD books sum K; FX books sum the USD column AD (principal x FX!D rate).
+    const fxBook = model.loanMode === "fx";
+    const k31ok = function (eff, xml) {
+      if (eff.shared) return false;
+      if (!fxBook) return eff.text === 'IF($O$2="Ready",SUM(K6:K30),$O$2)';
+      if (eff.text !== 'IF($O$2="Ready",SUM(AD10:AD34),$O$2)') return false;
+      const want = { AC: /^IF\(Q(\d+)<>"OK","",IF\(D(\d+)="USD",1,VLOOKUP\(D\2,FX!\$A\$7:\$D\$40,4,FALSE(?:\(\))?\)\)\)$/, AD: /^IF\(W(\d+)="Ready",R\1\*AC\1,""\)$/ };
+      const rows = [10, 22, 34];
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        for (const col in want) {
+          const cc = findCellXml(xml, col + r);
+          const f = cc && cc.inner && /<f(?:\s[^>]*?)?>([\s\S]*?)<\/f>/.exec(cc.inner);
+          if (!f || !want[col].test(xmlUnescape(f[1])) || /(\d+)/.exec(xmlUnescape(f[1]))[1] != String(r)) return false;
+        }
+      }
+      return true;
+    };
+    add(loansSheet, "K31", "Money lent (Loans!K31)", gate(comp.recvPrin), k31ok, gwhy);
+    // Home
+    const A6 = 'IF(Loans!$O$2="Ready",IFERROR(Accounts!E105,0)+Loans!$K$31+IFERROR(Properties!F62,0)-IFERROR(Loans!F3099,0),Loans!$O$2)';
+    const B10 = 'IF(Loans!$O$2="Ready",IFERROR(Accounts!E105,0)+Loans!$K$31+IFERROR(Properties!F62,0),Loans!$O$2)';
+    add(home, "A6", "Net worth", gate(comp.nw), exact(A6), gwhy);
+    add(home, "B10", "Total assets", gate(comp.assets), exact(B10), gwhy);
+    add(home, "D6", "Total assets (D6)", gate(comp.assets), exact("IFERROR(B10,0)"), gwhy);
+    add(home, "G6", "Debts (G6)", comp.debtsUsd, exact("IFERROR(B11,0)"));
+    add(home, "B11", "Debts (B11)", comp.debtsUsd, exact("IFERROR(Loans!F3099,0)"));
+    add(home, "B14", "Accounts", comp.accountsUsd, exact("Accounts!E105"));
+    add(home, "B15", "Money lent", gate(comp.recvPrin), exact("Loans!$K$31"), gwhy);
+    add(home, "B16", "Property equity", comp.equityAll, exact("Properties!F62"));
+    add(home, "B17", "Included property equity", incOdd ? null : comp.equityYes, exact("Properties!F61"), incOdd ? "Include cell has extra spaces" : undefined);
+    add(home, "B18", "Debts", comp.debtsUsd, exact("Loans!F3099"));
+    add(home, "B19", "Open bills", comp.openBills, exact("Cashflow!B261"));
+    add(home, "B20", "Planned income", comp.incomeYr, exact("Cashflow!B93"));
+    add(home, "B21", "Planned expenses", comp.expYr, exact("Cashflow!B184"));
+    // Per loan: K (principal left, loan currency) and S (unpaid interest, loan currency), ready loans only.
+    model.loans.forEach(function (ln, i) {
+      const r = comp.loans[i];
+      if (!r || r.inactive || !ln.id) return;
+      const name = String(ln.id).trim();
+      const sheet = ln.sheet || loansSheet;
+      if (!r.ready) {
+        skipped.push({ sheet: sheet, ref: "K" + ln.row, label: "Loan " + name + " principal", why: "loan is not Ready" });
+        skipped.push({ sheet: sheet, ref: "S" + (ln.row + 4), label: "Loan " + name + " unpaid interest", why: "loan is not Ready" });
+        return;
+      }
+      const slot = ln.row - 5;
+      const kCol = (ln.cols && ln.cols.principal) || "K";
+      const fCol = (ln.cols && ln.cols.freq) || "H";
+      const R = ln.row + 4;
+      const c399 = colLetters(22 + 10 * (slot - 1)) + "399";
+      if (kCol !== "K") skipped.push({ sheet: sheet, ref: kCol + ln.row, label: "Loan " + name + " principal", why: "principal column is not K" });
+      else {
+        add(sheet, "K" + ln.row, "Loan " + name + " principal", r.principal, function (eff) {
+          const mr = +/(\d+)$/.exec(eff.masterRef)[1], q = mr + 4;
+          if (eff.text !== 'IF(P' + q + '="No","",IF(W' + q + '="Ready",R' + q + ',W' + q + '))') return false;
+          return !eff.shared || (/^K\d+$/.test(eff.masterRef) && inCellRange("K" + ln.row, eff.range));
+        });
+      }
+      add(sheet, "S" + R, "Loan " + name + " unpaid interest", r.unpaid, function (eff) {
+        if (eff.shared) return false;
+        return eff.text === 'IF(W' + R + '="Ready",' + c399 + ',"")' ||
+          eff.text === 'IF(' + fCol + ln.row + '="Monthly",IF(W' + R + '="Ready",' + c399 + ',""),IF(W' + R + '="Ready",IF(' + fCol + ln.row + '="Open (no schedule)",0,' + c399 + '),""))';
+      });
+    });
+    return { targets: T, skipped: skipped };
+  }
+  async function refreshCachedValues(zip) {
+    const report = { written: [], unchanged: [], skipped: [], error: null };
+    try {
+      const model = applyPendingToModel(state.parsed, state.pending);
+      const comp = computeAll(model);
+      const built = cachedTargets(model, comp);
+      report.skipped = built.skipped.slice();
+      const bySheet = {};
+      built.targets.forEach(function (t) { (bySheet[t.sheet] = bySheet[t.sheet] || []).push(t); });
+      const sheets = Object.keys(bySheet);
+      for (let i = 0; i < sheets.length; i++) {
+        const sheet = sheets[i], list = bySheet[sheet];
+        const path = state.sheetPaths[sheet];
+        const file = path && zip.file(path);
+        if (!file) { list.forEach(function (t) { report.skipped.push({ sheet: sheet, ref: t.ref, label: t.label, why: "sheet part not found" }); }); continue; }
+        let xml = await file.async("string");
+        let changed = false;
+        list.forEach(function (t) {
+          const res = setCachedValue(xml, t);
+          if (res.status === "written") { xml = res.xml; changed = true; report.written.push({ sheet: sheet, ref: t.ref, label: t.label, value: t.value }); }
+          else if (res.status === "unchanged") report.unchanged.push({ sheet: sheet, ref: t.ref, label: t.label });
+          else report.skipped.push({ sheet: sheet, ref: t.ref, label: t.label, why: res.why });
+        });
+        if (changed) zip.file(path, xml, { createFolders: false });
+      }
+    } catch (e) {
+      report.error = String(e && e.message || e);
+      console.warn("cached value refresh skipped", e);
+    }
+    state.cacheReport = report;
+    return report;
+  }
+
   function splitRefSafe(ref) {
     const m = String(ref).match(/^([A-Z]+)(\d+)$/i);
     if (!m) return null;
@@ -2401,6 +2596,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       });
       zip.file(path, xml, { createFolders: false });
     }
+    await refreshCachedValues(zip);
     let wbXml = await zip.file("xl/workbook.xml").async("string");
     const calc = wbXml.match(/<calcPr\b[^>]*?\/?>/);
     if (calc) {
@@ -5804,6 +6000,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     backup: { collect: collectBackupPayload, encrypt: encryptBackup, decrypt: decryptBackup, parse: parseBackupEnvelope, apply: applyBackupPayload, shouldShow: shouldShowBackupReminder, last: lastBackupISO, firstUse: firstUseISO, iterations: BK_ITER, fileName: backupFileName },
     money: money, moneyCur: moneyCur,
     crossCheck: crossCheck, mismatchCopyText: mismatchCopyText,
+    cache: { targets: cachedTargets, setValue: setCachedValue, refresh: refreshCachedValues },
     hide: { isOn: function () { return hideAmounts; }, set: saveHideAmounts, hideOnOpen: function () { return hideOnOpen; }, setHideOnOpen: saveHideOnOpen },
     requestCloseSheet: requestCloseSheet, closeSheet: closeSheet, sheetIsDirty: sheetIsDirty,
     lock: { cfg: lockCfg, lockNow: lockNow, isLocked: function () { return lock.locked; }, bioAvail: function () { return lock.bioAvail; } }
