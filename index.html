@@ -4752,7 +4752,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       if (navigator.canShare && navigator.share) {
         try {
           if (navigator.canShare({ files: [file] })) {
-            await navigator.share({ files: [file], title: name });
+            await navigator.share({ files: [file] });
             shared = true;
           }
         } catch (e) {
@@ -5903,7 +5903,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
     let shared = false;
     if (navigator.canShare && navigator.share) {
       try {
-        if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: file.name }); shared = true; }
+        if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); shared = true; }
       } catch (e) {
         if (e && e.name === "AbortError") { toast("Share canceled — backup not saved"); return; }
       }
